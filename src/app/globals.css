@@ -1,26 +1,245 @@
 @import "tailwindcss";
 
+/* Light theme — Blue + Teal */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-muted: #eff6ff;
+  --sidebar: #ffffff;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #dbeafe;
+  --nav-active: #eff6ff;
+  --nav-active-text: #2563eb;
+  --teal: #0d9488;
+  --teal-soft: #ccfbf1;
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --border: #e2e8f0;
+  --muted: #64748b;
+
+  /* Blue → teal brand gradient, used for CTAs, marks and badges */
+  --brand-gradient: linear-gradient(120deg, #2563eb 0%, #0d9488 140%);
+  --brand-gradient-panel: linear-gradient(120deg, #1d4ed8 0%, #2563eb 45%, #0d9488 100%);
+
+  /* Hero is a navy stage with blue and teal light on it */
+  --hero-from: #0f172a;
+  --hero-bg:
+    radial-gradient(60% 80% at 88% 10%, rgba(13, 148, 136, 0.55) 0%, transparent 62%),
+    radial-gradient(55% 75% at 0% 100%, rgba(37, 99, 235, 0.65) 0%, transparent 60%),
+    linear-gradient(135deg, #0f172a 0%, #172554 60%, #0f172a 100%);
+
+  --page-glow-a: #dbeafe;
+  --page-glow-b: #ccfbf1;
+  --cta-shadow: 0 14px 30px -12px rgba(37, 99, 235, 0.55);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 40px -24px rgba(15, 23, 42, 0.18);
+}
+
+/* Dark theme — navy surfaces, softer blues/teals */
+html.dark {
+  --background: #0b1120;
+  --foreground: #f8fafc;
+  --surface: #111827;
+  --surface-elevated: #1e293b;
+  --surface-muted: #273449;
+  --sidebar: #111827;
+  --primary: #3b82f6;
+  --primary-hover: #60a5fa;
+  --primary-soft: #1e3a8a;
+  --nav-active: #1e3a8a;
+  --nav-active-text: #93c5fd;
+  --teal: #2dd4bf;
+  --teal-soft: #134e4a;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --border: #334155;
+  --muted: #94a3b8;
+
+  --brand-gradient: linear-gradient(120deg, #3b82f6 0%, #0d9488 140%);
+  --brand-gradient-panel: linear-gradient(120deg, #1e3a8a 0%, #2563eb 50%, #0d9488 100%);
+
+  --hero-from: #0b1120;
+  --hero-bg:
+    radial-gradient(60% 80% at 88% 10%, rgba(45, 212, 191, 0.24) 0%, transparent 62%),
+    radial-gradient(55% 75% at 0% 100%, rgba(59, 130, 246, 0.38) 0%, transparent 60%),
+    linear-gradient(135deg, #0b1120 0%, #111827 60%, #0b1120 100%);
+
+  --page-glow-a: #172554;
+  --page-glow-b: #0f3a37;
+  --cta-shadow: 0 14px 30px -12px rgba(59, 130, 246, 0.5);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -24px rgba(0, 0, 0, 0.6);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-muted: var(--surface-muted);
+  --color-sidebar: var(--sidebar);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-nav-active: var(--nav-active);
+  --color-nav-active-text: var(--nav-active-text);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-hero-from: var(--hero-from);
+  --font-sans: var(--font-noto-sans), var(--font-noto-sans-telugu);
+  --font-display: var(--font-bricolage);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background-color: var(--background);
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+}
+
+/* The display face is Latin-only, so every non-English page sets headings in the body face */
+html:not(:lang(en)) :is(h1, h2, h3, .font-display) {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  letter-spacing: 0;
+}
+
+/* Soft blue (left) and teal (right) light at the top of a section; never tiles */
+.section-glow {
+  background-image:
+    radial-gradient(ellipse 60% 70% at 0% 0%, var(--page-glow-a) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 60% at 100% 0%, var(--page-glow-b) 0%, transparent 55%);
+  background-repeat: no-repeat;
+}
+
+/* Brand gradient helpers */
+.bg-brand {
+  background-image: var(--brand-gradient);
+}
+
+.bg-brand-panel {
+  background-image: var(--brand-gradient-panel);
+}
+
+/* Light blue → light teal, for headline text on the navy hero */
+.text-brand-on-dark {
+  background-image: linear-gradient(100deg, #93c5fd 0%, #5eead4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Hero */
+.hero-bg {
+  background: var(--hero-bg);
+}
+
+/* Photo is desaturated, then tinted, so it takes on the blue/teal of the stage */
+.hero-photo {
+  filter: grayscale(1) contrast(1.15);
+  mix-blend-mode: luminosity;
+  opacity: 0.4;
+}
+
+.hero-tint {
+  background: linear-gradient(115deg, #2563eb 0%, #0d9488 100%);
+  mix-blend-mode: color;
+  opacity: 0.6;
+}
+
+.hero-scrim {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--hero-from) 88%, transparent) 0%,
+    color-mix(in srgb, var(--hero-from) 55%, transparent) 48%,
+    transparent 100%
+  );
+}
+
+.grain::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.12;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-up-delay {
+  animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.animate-rise-in {
+  animation: rise-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-menu-in {
+  transform-origin: top right;
+  animation: menu-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-fade-up-delay,
+  .animate-rise-in,
+  .animate-menu-in {
+    animation: none;
+  }
 }
