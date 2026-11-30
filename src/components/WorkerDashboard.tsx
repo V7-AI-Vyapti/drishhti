@@ -11,9 +11,7 @@ import { useSession } from "@/lib/use-session";
 import {
   findWorkerByPhone,
   listDependents,
-  listWorkerAssessments,
   loadWorkerCareer,
-  parsePsychometricAnswers,
   type WorkerRecord,
   type WorkerScreen,
 } from "@/lib/vridhi-api";
@@ -54,13 +52,12 @@ export function WorkerDashboard() {
     let cancelled = false;
     findWorkerByPhone(session.phone)
       .then(async (worker) => {
-        const [career, dependents, assessments] = worker
+        const [career, dependents] = worker
           ? await Promise.all([
               loadWorkerCareer(worker.worker_id),
               listDependents(worker.worker_id),
-              listWorkerAssessments(worker.worker_id),
             ])
-          : [null, [], []];
+          : [null, []];
         const screen: WorkerScreen = career
           ? {
               experiences: [],
@@ -71,9 +68,7 @@ export function WorkerDashboard() {
               dependents,
             }
           : emptyScreen;
-        const testDone =
-          career?.assessment != null ||
-          assessments.some((row) => parsePsychometricAnswers(row.answers) != null);
+        const testDone = career?.assessment != null;
         if (!cancelled) {
           setData({ status: "ready", worker, phone: session.phone, screen, testDone });
         }

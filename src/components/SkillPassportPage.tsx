@@ -7,6 +7,7 @@ import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
+  ensureSkillPassport,
   findWorkerByPhone,
   listExperience,
   listQualifications,
@@ -41,11 +42,11 @@ export function SkillPassportPage() {
 
   useEffect(() => {
     if (session.status !== "in") return;
-    let cancelled = false;
+    const signal = { cancelled: false };
     findWorkerByPhone(session.phone)
       .then(async (worker) => {
         if (!worker) {
-          if (!cancelled) {
+          if (!signal.cancelled) {
             setData({
               status: "ready",
               worker: null,
@@ -61,13 +62,15 @@ export function SkillPassportPage() {
           listExperience(worker.worker_id),
           listQualifications(worker.worker_id),
         ]);
-        const passport = career.passport;
-        if (!cancelled) {
+        const passport =
+          career.passport ??
+          (await ensureSkillPassport(worker.worker_id, signal));
+        if (!signal.cancelled) {
           setData({ status: "ready", worker, passport, experiences, qualifications });
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (!signal.cancelled) {
           setData({
             status: "error",
             message: error instanceof Error ? error.message : t.passEmptyTitle,
@@ -75,7 +78,7 @@ export function SkillPassportPage() {
         }
       });
     return () => {
-      cancelled = true;
+      signal.cancelled = true;
     };
   }, [session, t.passEmptyTitle]);
 

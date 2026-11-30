@@ -57,7 +57,7 @@ function apiBase(): string {
   const configured = process.env.NEXT_PUBLIC_VRIDHI_API_URL?.trim();
   return (configured && configured.length > 0
     ? configured
-    : "https://vriddhi-backend.v7ai.org/"
+    : "https://vriddhi-be.v7ai.org/"
   ).replace(/\/+$/, "");
 }
 
@@ -82,7 +82,12 @@ async function vulcanWrite<T>(method: "PATCH" | "POST", path: string, body: unkn
   }
 
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
+  const failed =
+    payload &&
+    typeof payload === "object" &&
+    "success" in payload &&
+    (payload as { success: unknown }).success === false;
+  if (failed || !response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
     const apiMessage =
       payload && typeof payload === "object" && "message" in payload
         ? String((payload as { message: unknown }).message)
@@ -241,6 +246,34 @@ export async function findPassportForWorker(
   if (!match) return null;
   if (match.worker_id != null && match.worker_id !== workerId) return null;
   return { ...match, worker_id: match.worker_id ?? workerId };
+}
+
+/** Queues one skill-passport row per worker. The job runs after this returns. */
+export async function triggerBuildSkillPassport(): Promise<void> {
+  await vulcanWrite<unknown>("POST", "/entities/transform/build-skill-passport", {});
+}
+
+const PASSPORT_BUILD_ATTEMPTS = 15;
+const PASSPORT_BUILD_WAIT_MS = 2000;
+
+/**
+ * Returns this worker's passport. When none is stored, starts the
+ * build-skill-passport tool and polls until that worker's row appears.
+ */
+export async function ensureSkillPassport(
+  workerId: number,
+  signal?: { cancelled: boolean },
+): Promise<SkillPassportRecord | null> {
+  const current = await findPassportForWorker(workerId);
+  if (current || signal?.cancelled) return current;
+  await triggerBuildSkillPassport();
+  for (let attempt = 0; attempt < PASSPORT_BUILD_ATTEMPTS; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, PASSPORT_BUILD_WAIT_MS));
+    if (signal?.cancelled) return null;
+    const built = await findPassportForWorker(workerId);
+    if (built) return built;
+  }
+  return null;
 }
 
 export type GapLevel = "significant" | "moderate" | "zero";
@@ -743,6 +776,62 @@ function toWorkerAssessment(value: unknown, workerId: number): WorkerAssessmentR
     worker_assessment_id: id,
     answers: readText(row, "answers"),
     worker_id: readNumber(row, "worker_id") ?? workerId,
+  };
+}
+
+/** Stores the three psychometric answers. Scoring is a separate tool. */
+export async function createWorkerAssessment(
+  workerId: number,
+  answers: string,
+): Promise<WorkerAssessmentRecord> {
+  const data = await vulcanWrite<unknown>("POST", "/worker_assessment", {
+    worker_id: workerId,
+    answers,
+  });
+  const row = toWorkerAssessment(asRow(data) ?? firstDataRow(data), workerId);
+  if (!row) throw new VridhiApiError("Could not save the psychometric test.", 500);
+  return row;
+}
+
+export async function findWorkerAssessmentResult(
+  workerId: number,
+  workerAssessmentId?: number,
+): Promise<WorkerAssessmentResult | null> {
+  const assessment =
+    workerAssessmentId == null ? "" : `&worker_assessment_id=${workerAssessmentId}`;
+  const { data } = await vulcan<unknown[]>(
+    `/worker_assessment_result?worker_id=${workerId}${assessment}&limit=10&sortBy=worker_assessment_result_id&sortOrder=DESC`,
+  );
+  const rows = Array.isArray(data) ? data : [];
+  return toWorkerAssessmentResult(rows[0], workerId);
+}
+
+/** Scores the answers already saved for this worker. Does not create another answer row. */
+export async function scoreSavedWorkerAssessment(
+  workerId: number,
+): Promise<WorkerAssessmentResult> {
+  const data = await vulcanWrite<unknown>("POST", "/worker-assessment/score", {
+    worker_id: workerId,
+  });
+  const row = toWorkerAssessmentResult(firstDataRow(data), workerId);
+  if (!row) throw new VridhiApiError("Could not score the psychometric test.", 500);
+  return row;
+}
+
+/** Deletes this worker's psychometric answers and scores. */
+export async function resetWorkerAssessment(workerId: number): Promise<{
+  worker_id: number;
+  removed_assessments: number;
+  removed_results: number;
+}> {
+  const data = await vulcanWrite<unknown>("POST", "/worker-assessment/reset", {
+    worker_id: workerId,
+  });
+  const row = firstDataRow(data) ?? {};
+  return {
+    worker_id: readNumber(row, "worker_id") ?? workerId,
+    removed_assessments: readNumber(row, "removed_assessments") ?? 0,
+    removed_results: readNumber(row, "removed_results") ?? 0,
   };
 }
 

@@ -7,49 +7,79 @@ import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 
-const MODULES: Array<{
+type NavIconName =
+  | "dashboard"
+  | "passport"
+  | "vacancy"
+  | "dependents"
+  | "workerPathway"
+  | "dependentPathway"
+  | "counsellor";
+
+type NavLinkItem = {
   href: string;
   label: keyof Dictionary;
-  icon: "dashboard" | "passport" | "vacancy" | "dependents" | "workerPathway" | "dependentPathway" | "counsellor";
+  icon: NavIconName;
   active: (pathname: string) => boolean;
-}> = [
+};
+
+type NavEntry =
+  | ({ kind: "link" } & NavLinkItem)
+  | {
+      kind: "group";
+      label: keyof Dictionary;
+      items: NavLinkItem[];
+    };
+
+const NAV: NavEntry[] = [
   {
+    kind: "link",
     href: "/dashboard",
     label: "navDashboard",
     icon: "dashboard",
     active: (pathname) => pathname === "/dashboard",
   },
   {
+    kind: "link",
     href: "/passport",
     label: "navPassport",
     icon: "passport",
     active: (pathname) => pathname.startsWith("/passport"),
   },
   {
+    kind: "link",
     href: "/vacancies",
     label: "navVacancy",
     icon: "vacancy",
     active: (pathname) => pathname.startsWith("/vacancies") || pathname.startsWith("/gap"),
   },
   {
-    href: "/dependents",
-    label: "navDependents",
-    icon: "dependents",
-    active: (pathname) => pathname.startsWith("/dependents"),
-  },
-  {
+    kind: "link",
     href: "/pathway",
     label: "navWorkerPathway",
     icon: "workerPathway",
     active: (pathname) => pathname === "/pathway",
   },
   {
-    href: "/dependent-pathways",
-    label: "navDependentPathway",
-    icon: "dependentPathway",
-    active: (pathname) => pathname.startsWith("/dependent-pathways"),
+    kind: "group",
+    label: "navDependentsGroup",
+    items: [
+      {
+        href: "/dependents",
+        label: "navDependents",
+        icon: "dependents",
+        active: (pathname) => pathname.startsWith("/dependents"),
+      },
+      {
+        href: "/dependent-pathways",
+        label: "navDependentPathway",
+        icon: "dependentPathway",
+        active: (pathname) => pathname.startsWith("/dependent-pathways"),
+      },
+    ],
   },
   {
+    kind: "link",
     href: "/counsellors",
     label: "navCounsellor",
     icon: "counsellor",
@@ -86,24 +116,22 @@ function WorkerNav() {
           {t.navMenu}
         </p>
         <nav className="flex gap-1 overflow-x-auto px-3 py-3 lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:px-3 lg:py-4">
-          {MODULES.map((item) => {
-            const active = item.active(pathname);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                  active
-                    ? "bg-nav-active text-primary"
-                    : "text-foreground hover:bg-surface-muted"
-                }`}
-              >
-                <NavIcon name={item.icon} />
-                {t[item.label]}
-              </Link>
-            );
-          })}
+          {NAV.map((entry) =>
+            entry.kind === "link" ? (
+              <NavLink key={entry.href} item={entry} pathname={pathname} label={t[entry.label]} />
+            ) : (
+              <div key={entry.label} className="flex shrink-0 gap-1 lg:mt-1 lg:flex-col lg:gap-0.5">
+                <p className="hidden px-3 pt-2 pb-1 text-[11px] font-semibold tracking-[0.14em] text-muted uppercase lg:block">
+                  {t[entry.label]}
+                </p>
+                <div className="flex gap-1 lg:ml-2 lg:flex-col lg:gap-0.5 lg:border-l lg:border-border lg:pl-1">
+                  {entry.items.map((item) => (
+                    <NavLink key={item.href} item={item} pathname={pathname} label={t[item.label]} />
+                  ))}
+                </div>
+              </div>
+            ),
+          )}
         </nav>
         {session.status === "in" ? (
           <div className="mt-auto border-t border-border px-3 py-3">
@@ -127,6 +155,30 @@ function WorkerNavFallback() {
   );
 }
 
+function NavLink({
+  item,
+  pathname,
+  label,
+}: {
+  item: NavLinkItem;
+  pathname: string;
+  label: string;
+}) {
+  const active = item.active(pathname);
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+        active ? "bg-nav-active text-primary" : "text-foreground hover:bg-surface-muted"
+      }`}
+    >
+      <NavIcon name={item.icon} />
+      {label}
+    </Link>
+  );
+}
+
 function LogoutIcon() {
   return (
     <svg
@@ -143,7 +195,7 @@ function LogoutIcon() {
   );
 }
 
-function NavIcon({ name }: { name: (typeof MODULES)[number]["icon"] }) {
+function NavIcon({ name }: { name: NavIconName }) {
   const common = {
     viewBox: "0 0 24 24",
     className: "h-4 w-4 shrink-0",

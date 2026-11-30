@@ -9,13 +9,13 @@ import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
   careerGoalForRole,
+  createWorkerAssessment,
   createWorkerPathway,
+  findWorkerAssessmentResult,
   findWorkerByPhone,
-  listWorkerAssessments,
   listWorkerNsqfRoles,
-  loadWorkerCareer,
-  parsePsychometricAnswers,
-  scoreWorkerAssessment,
+  resetWorkerAssessment,
+  scoreSavedWorkerAssessment,
   skillGapForRole,
   type GapLevel,
   type NsqfRole,
@@ -58,6 +58,7 @@ export function IndustryVacancyPage() {
   const [picked, setPicked] = useState<number | null>(null);
   const [answers, setAnswers] = useState<number[]>([]);
   const [savingTest, setSavingTest] = useState(false);
+  const [resettingTest, setResettingTest] = useState(false);
 
   useEffect(() => {
     if (session.status === "out" || session.status === "pending") router.replace("/login");
@@ -100,7 +101,8 @@ export function IndustryVacancyPage() {
     setAddError("");
     const prompts = nextAnswers.slice(0, 3).join("|");
     try {
-      await scoreWorkerAssessment(data.worker.worker_id, prompts);
+      await createWorkerAssessment(data.worker.worker_id, prompts);
+      await scoreSavedWorkerAssessment(data.worker.worker_id);
       const roles = await listWorkerNsqfRoles(data.worker.worker_id);
       setData({ status: "ready", roles, worker: data.worker });
       setTakingTest(false);
@@ -111,6 +113,26 @@ export function IndustryVacancyPage() {
       setAnswers([]);
       setQuestionIndex(0);
       setPicked(null);
+    }
+  }
+
+  async function retakeTest() {
+    const worker = data.status === "needs-test" || data.status === "ready" ? data.worker : null;
+    if (!worker) return;
+    setResettingTest(true);
+    setAddError("");
+    try {
+      await resetWorkerAssessment(worker.worker_id);
+      setAnswers([]);
+      setQuestionIndex(0);
+      setPicked(null);
+      setTakingTest(true);
+      setAnalysed(false);
+      setData({ status: "needs-test", worker });
+    } catch (error: unknown) {
+      setAddError(error instanceof Error ? error.message : t.dashErrorTitle);
+    } finally {
+      setResettingTest(false);
     }
   }
 
@@ -155,6 +177,8 @@ export function IndustryVacancyPage() {
             index={questionIndex}
             picked={picked}
             error={addError}
+            resetting={resettingTest}
+            onRetake={() => void retakeTest()}
             onStart={() => setTakingTest(true)}
             onPick={setPicked}
             onNext={() => {
@@ -188,6 +212,14 @@ export function IndustryVacancyPage() {
                   className="bg-brand rounded-full px-6 py-3 text-sm font-semibold text-white shadow-[var(--cta-shadow)]"
                 >
                   {analysed ? t.vacancyShowAll : t.vacancyGapButton}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void retakeTest()}
+                  disabled={resettingTest}
+                  className="rounded-full border border-primary px-6 py-3 text-sm font-semibold text-primary disabled:opacity-50"
+                >
+                  {resettingTest ? t.vacancyTestRetaking : t.vacancyTestRetake}
                 </button>
                 <Link
                   href="/counsellors"
@@ -289,6 +321,8 @@ function WorkerTestGate({
   index,
   picked,
   error,
+  resetting,
+  onRetake,
   onStart,
   onPick,
   onNext,
@@ -300,6 +334,8 @@ function WorkerTestGate({
   index: number;
   picked: number | null;
   error: string;
+  resetting: boolean;
+  onRetake: () => void;
   onStart: () => void;
   onPick: (option: number) => void;
   onNext: () => void;
@@ -315,16 +351,26 @@ function WorkerTestGate({
       <p className="mt-3 max-w-2xl text-base leading-7 text-muted">{t.vacancyTestBody}</p>
       {error ? <p className="mt-4 text-sm text-danger">{error}</p> : null}
       {saving ? <p className="mt-8 text-sm text-muted">{t.vacancyTestSaving}</p> : null}
-      {!taking && !saving ? (
-        <button
-          type="button"
-          onClick={onStart}
-          className="bg-brand mt-8 rounded-full px-6 py-3 text-sm font-semibold text-white shadow-[var(--cta-shadow)]"
-        >
-          {t.vacancyTestCta}
-        </button>
+      {resetting ? <p className="mt-8 text-sm text-muted">{t.vacancyTestRetaking}</p> : null}
+      {!taking && !saving && !resetting ? (
+        <div className="mt-8 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={onStart}
+            className="bg-brand rounded-full px-6 py-3 text-sm font-semibold text-white shadow-[var(--cta-shadow)]"
+          >
+            {t.vacancyTestCta}
+          </button>
+          <button
+            type="button"
+            onClick={onRetake}
+            className="rounded-full border border-primary px-6 py-3 text-sm font-semibold text-primary"
+          >
+            {t.vacancyTestRetake}
+          </button>
+        </div>
       ) : null}
-      {taking && !saving && question ? (
+      {taking && !saving && !resetting && question ? (
         <section className="mt-8 max-w-2xl rounded-3xl border border-border bg-surface p-6 shadow-[var(--card-shadow)]">
           <p className="text-xs font-semibold tracking-wide text-teal uppercase">
             {t.depPrompt} {index + 1} {t.depOf} {TEST_QUESTIONS.length}
@@ -655,27 +701,10 @@ function RoleCard({
 async function rolesForWorker(
   worker: WorkerRecord,
 ): Promise<{ roles: NsqfRole[] } | null> {
-  const [career, assessments] = await Promise.all([
-    loadWorkerCareer(worker.worker_id),
-    listWorkerAssessments(worker.worker_id),
-  ]);
-  const stored = assessments.find((row) => parsePsychometricAnswers(row.answers) != null);
-  let tested = career.assessment != null || stored != null;
-  let roles: NsqfRole[] = [];
-  try {
-    roles = await listWorkerNsqfRoles(worker.worker_id);
-    if (roles.some((role) => role.worker_assessment_result_id != null)) tested = true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message.toLowerCase() : "";
-    if (!message.includes("psychometric") && !message.includes("assessment")) throw error;
-    if (!stored && career.assessment == null) tested = false;
-  }
-  if (!tested && stored?.answers) {
-    await scoreWorkerAssessment(worker.worker_id, stored.answers);
-    roles = await listWorkerNsqfRoles(worker.worker_id);
-    tested = true;
-  }
-  return tested ? { roles } : null;
+  const result = await findWorkerAssessmentResult(worker.worker_id);
+  if (!result) return null;
+  const roles = await listWorkerNsqfRoles(worker.worker_id);
+  return { roles };
 }
 
 const NAIPUNYAM_APPLY_URL = "https://naipunyam.ap.gov.in/";
