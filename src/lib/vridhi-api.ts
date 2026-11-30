@@ -57,7 +57,7 @@ function apiBase(): string {
   const configured = process.env.NEXT_PUBLIC_VRIDHI_API_URL?.trim();
   return (configured && configured.length > 0
     ? configured
-    : "https://vridhi-backend.v7ai.org"
+    : "https://vriddhi-backend.v7ai.org/"
   ).replace(/\/+$/, "");
 }
 

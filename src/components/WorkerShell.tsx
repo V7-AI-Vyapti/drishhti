@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
@@ -57,21 +57,18 @@ const MODULES: Array<{
   },
 ];
 
-export function isWorkerArea(pathname: string) {
+export function WorkerShell({ children }: { children: ReactNode }) {
   return (
-    pathname === "/dashboard" ||
-    pathname.startsWith("/passport") ||
-    pathname.startsWith("/vacancies") ||
-    pathname.startsWith("/dependents") ||
-    pathname.startsWith("/gap") ||
-    pathname.startsWith("/pathway") ||
-    pathname.startsWith("/dependent-pathways") ||
-    pathname.startsWith("/progress") ||
-    pathname.startsWith("/counsellors")
+    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <Suspense fallback={<WorkerNavFallback />}>
+        <WorkerNav />
+      </Suspense>
+      <main className="min-w-0 flex-1">{children}</main>
+    </div>
   );
 }
 
-export function WorkerShell({ children }: { children: ReactNode }) {
+function WorkerNav() {
   const { t } = useLanguage();
   const pathname = usePathname();
   const router = useRouter();
@@ -84,8 +81,7 @@ export function WorkerShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="flex flex-col border-b border-border bg-sidebar lg:sticky lg:top-[4.25rem] lg:h-[calc(100dvh-4.25rem)] lg:w-64 lg:shrink-0 lg:border-r lg:border-b-0">
+    <aside className="flex flex-col border-b border-border bg-sidebar lg:sticky lg:top-[4.25rem] lg:h-[calc(100dvh-4.25rem)] lg:w-64 lg:shrink-0 lg:border-r lg:border-b-0">
         <p className="hidden px-5 pt-6 text-xs font-semibold tracking-[0.16em] text-muted uppercase lg:block">
           {t.navMenu}
         </p>
@@ -121,9 +117,13 @@ export function WorkerShell({ children }: { children: ReactNode }) {
             </button>
           </div>
         ) : null}
-      </aside>
-      <main className="min-w-0 flex-1">{children}</main>
-    </div>
+    </aside>
+  );
+}
+
+function WorkerNavFallback() {
+  return (
+    <aside className="border-b border-border bg-sidebar lg:sticky lg:top-[4.25rem] lg:h-[calc(100dvh-4.25rem)] lg:w-64 lg:shrink-0 lg:border-r lg:border-b-0" />
   );
 }
 

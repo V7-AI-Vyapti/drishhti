@@ -6,12 +6,10 @@ import { useEffect, useState } from "react";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/lib/i18n/context";
-import { useSession } from "@/lib/use-session";
 
 export function SiteHeader() {
   const { t } = useLanguage();
   const pathname = usePathname();
-  const session = useSession(pathname);
   const onHome = pathname === "/";
   const [overHero, setOverHero] = useState(onHome);
 
@@ -72,18 +70,16 @@ export function SiteHeader() {
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <ThemeToggle variant={inverted ? "dark" : "light"} />
           <LanguageSwitcher variant={inverted ? "dark" : "light"} />
-          {session.status === "in" ? null : (
-            <Link
-              href="/login"
-              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                inverted
-                  ? "bg-white text-[#1d4ed8] hover:bg-[#eff6ff]"
-                  : "bg-brand text-white hover:brightness-110"
-              }`}
-            >
-              {t.headerLogin}
-            </Link>
-          )}
+          <Link
+            href="/login"
+            className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+              inverted
+                ? "bg-white text-[#1d4ed8] hover:bg-[#eff6ff]"
+                : "bg-brand text-white hover:brightness-110"
+            }`}
+          >
+            {t.headerLogin}
+          </Link>
         </div>
       </div>
     </header>

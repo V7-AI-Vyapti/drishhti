@@ -43,7 +43,7 @@ const en = {
   heroStep3: "Get job roles that fit you",
 
   howEyebrow: "How Vriddhi helps",
-  howTitle: "Built for labour, not offices",
+  howTitle: "Built for the work you do",
   howBody:
     "Large buttons, clear language, and a guided path from login to work.",
 
@@ -376,7 +376,7 @@ const hi = {
   heroStep3: "आपके लायक नौकरियाँ पाएँ",
 
   howEyebrow: "वृद्धि कैसे मदद करती है",
-  howTitle: "दफ़्तरों के लिए नहीं — मज़दूरों के लिए",
+  howTitle: "आपके काम के लिए बनाया गया",
   howBody:
     "बड़े बटन, साफ़ भाषा, और लॉगिन से काम तक आसान रास्ता।",
 
@@ -709,7 +709,7 @@ const te = {
   heroStep3: "మీకు సరిపోయే ఉద్యోగాలు పొందండి",
 
   howEyebrow: "వృద్ధి ఎలా సహాయపడుతుంది",
-  howTitle: "ఆఫీసుల కోసం కాదు — కార్మికుల కోసం",
+  howTitle: "మీ పని కోసం రూపొందించబడింది",
   howBody:
     "పెద్ద బటన్లు, సులభమైన భాష, లాగిన్ నుండి పని వరకు సులువైన దారి.",
 
