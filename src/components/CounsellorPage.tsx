@@ -8,24 +8,22 @@ import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
-  listAllDependentPathways,
-  listAllWorkerPathways,
+  finaliseDependentPathway,
+  finaliseWorkerPathway,
+  listCounsellorCaseload,
   listCounsellors,
   listDependentSteps,
   listWorkerSteps,
-  markDependentPathwayFinal,
-  markWorkerPathwayFinal,
   viewCounsellor,
+  type CaseloadPathway,
   type CounsellorRecord,
-  type DependentPathwayRecord,
   type PathwayStepRecord,
-  type WorkerPathwayRecord,
 } from "@/lib/vridhi-api";
 
 type Caseload = {
   counsellor: CounsellorRecord | null;
-  workers: WorkerPathwayRecord[];
-  dependents: DependentPathwayRecord[];
+  workers: CaseloadPathway[];
+  dependents: CaseloadPathway[];
 };
 
 export function CounsellorListPage() {
@@ -104,13 +102,13 @@ export function CounsellorDetailPage() {
   useEffect(() => {
     if (session.status !== "in" || !Number.isFinite(counsellorId)) return;
     let cancelled = false;
-    Promise.all([viewCounsellor(counsellorId), listAllWorkerPathways(), listAllDependentPathways()])
-      .then(([counsellor, workers, dependents]) => {
+    Promise.all([viewCounsellor(counsellorId), listCounsellorCaseload(counsellorId)])
+      .then(([counsellor, caseload]) => {
         if (cancelled) return;
         setData({
           counsellor,
-          workers: workers.filter((row) => row.counsellor_id === counsellorId),
-          dependents: dependents.filter((row) => row.counsellor_id === counsellorId),
+          workers: caseload.filter((row) => row.person === "worker"),
+          dependents: caseload.filter((row) => row.person === "dependent"),
         });
       })
       .catch((reason: unknown) => {
@@ -122,14 +120,20 @@ export function CounsellorDetailPage() {
   }, [counsellorId, session.status, t.dashErrorTitle]);
 
   useEffect(() => {
-    if (!openKey) return;
+    if (!openKey || !data) return;
     const [kind, idText] = openKey.split(":");
     const id = Number(idText);
+    const rows = kind === "worker" ? data.workers : data.dependents;
+    const embedded = rows.find((row) => row.id === id)?.steps ?? [];
+    if (embedded.length > 0) {
+      setSteps(embedded);
+      return;
+    }
     const load = kind === "worker" ? listWorkerSteps(id) : listDependentSteps(id);
     let cancelled = false;
     load
-      .then((rows) => {
-        if (!cancelled) setSteps(rows);
+      .then((next) => {
+        if (!cancelled) setSteps(next);
       })
       .catch(() => {
         if (!cancelled) setSteps([]);
@@ -137,29 +141,29 @@ export function CounsellorDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [openKey]);
+  }, [data, openKey]);
 
   async function markFinal(kind: "worker" | "dependent", id: number) {
     const key = `${kind}:${id}`;
     setSaving(key);
     setError(null);
     try {
-      if (kind === "worker") await markWorkerPathwayFinal(id);
-      else await markDependentPathwayFinal(id);
+      if (kind === "worker") await finaliseWorkerPathway(id);
+      else await finaliseDependentPathway(id);
       setData((current) => {
         if (!current) return current;
         if (kind === "worker") {
           return {
             ...current,
             workers: current.workers.map((row) =>
-              row.worker_pathway_id === id ? { ...row, status: "final" } : row,
+              row.id === id ? { ...row, status: "final" } : row,
             ),
           };
         }
         return {
           ...current,
           dependents: current.dependents.map((row) =>
-            row.dependent_pathway_id === id ? { ...row, status: "final", chosen: true } : row,
+            row.id === id ? { ...row, status: "final", chosen: true } : row,
           ),
         };
       });
@@ -202,21 +206,19 @@ export function CounsellorDetailPage() {
             <ul className="mt-3 space-y-3">
               {data.workers.map((pathway) => (
                 <PathwayRow
-                  key={pathway.worker_pathway_id}
+                  key={pathway.id}
                   title={pathway.title}
                   kind={pathway.pathway_kind}
                   status={pathway.status}
-                  open={openKey === `worker:${pathway.worker_pathway_id}`}
-                  steps={openKey === `worker:${pathway.worker_pathway_id}` ? steps : []}
-                  saving={saving === `worker:${pathway.worker_pathway_id}`}
+                  open={openKey === `worker:${pathway.id}`}
+                  steps={openKey === `worker:${pathway.id}` ? steps : []}
+                  saving={saving === `worker:${pathway.id}`}
                   onOpen={() =>
                     setOpenKey((current) =>
-                      current === `worker:${pathway.worker_pathway_id}`
-                        ? null
-                        : `worker:${pathway.worker_pathway_id}`,
+                      current === `worker:${pathway.id}` ? null : `worker:${pathway.id}`,
                     )
                   }
-                  onFinal={() => markFinal("worker", pathway.worker_pathway_id)}
+                  onFinal={() => markFinal("worker", pathway.id)}
                   t={t}
                 />
               ))}
@@ -230,22 +232,20 @@ export function CounsellorDetailPage() {
             <ul className="mt-3 space-y-3">
               {data.dependents.map((pathway) => (
                 <PathwayRow
-                  key={pathway.dependent_pathway_id}
+                  key={pathway.id}
                   title={pathway.title}
                   kind={pathway.pathway_kind}
                   status={pathway.status}
                   chosen={pathway.chosen}
-                  open={openKey === `dependent:${pathway.dependent_pathway_id}`}
-                  steps={openKey === `dependent:${pathway.dependent_pathway_id}` ? steps : []}
-                  saving={saving === `dependent:${pathway.dependent_pathway_id}`}
+                  open={openKey === `dependent:${pathway.id}`}
+                  steps={openKey === `dependent:${pathway.id}` ? steps : []}
+                  saving={saving === `dependent:${pathway.id}`}
                   onOpen={() =>
                     setOpenKey((current) =>
-                      current === `dependent:${pathway.dependent_pathway_id}`
-                        ? null
-                        : `dependent:${pathway.dependent_pathway_id}`,
+                      current === `dependent:${pathway.id}` ? null : `dependent:${pathway.id}`,
                     )
                   }
-                  onFinal={() => markFinal("dependent", pathway.dependent_pathway_id)}
+                  onFinal={() => markFinal("dependent", pathway.id)}
                   t={t}
                 />
               ))}

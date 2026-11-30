@@ -10,13 +10,10 @@ import {
   findWorkerByPhone,
   keptDependentPathway,
   listAssessmentResults,
-  listAssessments,
-  ensureDependentOpportunities,
+  listDependentOpportunities,
   listDependentPathways,
   listDependentSteps,
   listDependents,
-  parsePsychometricAnswers,
-  scorePsychometricAnswers,
   viewCounsellor,
   type AssessmentResultRecord,
   type CounsellorRecord,
@@ -63,32 +60,16 @@ export function DependentDetailPage() {
             dependent: null as DependentRecord | null,
             results: [] as AssessmentResultRecord[],
             pathways: [] as DependentPathwayRecord[],
-            assessments: [] as Awaited<ReturnType<typeof listAssessments>>,
           };
         }
-        const [results, pathways, assessments] = await Promise.all([
+        const [results, pathways] = await Promise.all([
           listAssessmentResults(dependentId),
           listDependentPathways(dependentId),
-          listAssessments(dependentId),
         ]);
-        return { dependent, results, pathways, assessments };
+        return { dependent, results, pathways };
       })
-      .then(async ({ dependent, results, pathways, assessments }) => {
-        const stored = results[0] ?? null;
-        const answers = parsePsychometricAnswers(assessments[0]?.answers ?? null);
-        const scored = answers ? scorePsychometricAnswers(answers) : null;
-        const result =
-          stored ??
-          (scored
-            ? {
-                assessment_result_id: 0,
-                creative: scored.creative,
-                analytical: scored.analytical,
-                enterprise: scored.enterprise,
-                recommended_pathway: scored.recommended_pathway,
-                dependent_id: dependentId,
-              }
-            : null);
+      .then(async ({ dependent, results, pathways }) => {
+        const result = results[0] ?? null;
         const counsellorIds = [
           ...new Set(pathways.map((pathway) => pathway.counsellor_id).filter((id) => id != null)),
         ];
@@ -125,9 +106,10 @@ export function DependentDetailPage() {
   useEffect(() => {
     if (selectedId == null) return;
     let cancelled = false;
+    if (selectedId <= 0) return;
     Promise.all([
       listDependentSteps(selectedId),
-      ensureDependentOpportunities(selectedId, selected?.status ?? null),
+      listDependentOpportunities(selectedId),
     ])
       .then(([nextSteps, nextOpportunities]) => {
         if (!cancelled) {
@@ -144,7 +126,7 @@ export function DependentDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedId, selected?.status]);
+  }, [selectedId]);
 
   return (
     <div className="section-glow">
@@ -206,7 +188,13 @@ export function DependentDetailPage() {
                 <div className="mt-4 grid gap-4">
                   {ready.pathways.map((pathway) => {
                     const isSelected = pathway.dependent_pathway_id === selectedId;
-                    const isKept = pathway.dependent_pathway_id === keptId;
+                    const anyChosen = ready.pathways.some((row) => row.chosen);
+                    const isKept = anyChosen
+                      ? pathway.chosen
+                      : pathway.dependent_pathway_id === keptId;
+                    const isRecommended =
+                      pathway.pathway_kind != null &&
+                      pathway.pathway_kind === ready.result?.recommended_pathway;
                     const counsellor = ready.counsellors.find(
                       (row) => row.counsellor_id === pathway.counsellor_id,
                     );
@@ -223,7 +211,7 @@ export function DependentDetailPage() {
                           <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
                             {kindLabel(t, pathway.pathway_kind)}
                           </span>
-                          {isKept ? (
+                          {isRecommended ? (
                             <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
                               {t.depRecommended}
                             </span>

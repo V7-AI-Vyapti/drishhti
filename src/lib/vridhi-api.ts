@@ -148,6 +148,10 @@ function readText(row: Record<string, unknown>, key: string): string | null {
   return text.length > 0 ? text : null;
 }
 
+function readFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === "true" || value === "1";
+}
+
 function readNumber(row: Record<string, unknown>, key: string): number | null {
   const value = row[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -191,6 +195,13 @@ function toWorker(value: unknown): WorkerRecord | null {
   };
 }
 
+function readPassport(value: unknown): SkillPassportRecord | null {
+  if (Array.isArray(value)) {
+    return value.map(toPassport).find((passport) => passport != null) ?? null;
+  }
+  return toPassport(value);
+}
+
 function toPassport(value: unknown): SkillPassportRecord | null {
   const row = asRow(value);
   if (!row) return null;
@@ -206,31 +217,15 @@ function toPassport(value: unknown): SkillPassportRecord | null {
   };
 }
 
-/**
- * Worker list search matches SDMS id, not phone, so the signed-in number
- * is matched against each page of GET /worker.
- */
+/** Last 10 digits. `+91` and a bare mobile number are the same worker. */
 export async function findWorkerByPhone(phone: string): Promise<WorkerRecord | null> {
   const target = phoneKey(phone);
   if (target.length !== 10) return null;
-
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, meta } = await vulcan<unknown[]>(
-      `/worker?page=${page}&limit=20&sortBy=worker_id&sortOrder=ASC`,
-    );
-    const rows = Array.isArray(data) ? data : [];
-    const match = rows
-      .map(toWorker)
-      .find((worker) => worker && phoneKey(worker.phone ?? "") === target);
-    if (match) {
-      const viewed = await vulcan<unknown>(`/worker/${match.worker_id}`);
-      return toWorker(viewed.data) ?? match;
-    }
-    const totalPages = meta?.totalPages ?? 1;
-    if (page >= totalPages || rows.length === 0) break;
-  }
-
-  return null;
+  const { data } = await vulcan<unknown[]>(
+    `/worker-by-phone?phone=${encodeURIComponent(target)}`,
+  );
+  const rows = Array.isArray(data) ? data : [];
+  return toWorker(rows[0]) ?? null;
 }
 
 export async function findPassportForWorker(
@@ -459,15 +454,45 @@ function toStep(
 ): PathwayStepRecord | null {
   const row = asRow(value);
   if (!row) return null;
-  const id = readNumber(row, idKey);
+  const linked =
+    readNumber(row, "worker_pathway_id") ??
+    readNumber(row, "dependent_pathway_id") ??
+    readNumber(row, "pathway_id") ??
+    pathwayId;
+  const order = readNumber(row, "step_order");
+  const id = readNumber(row, idKey) ?? (order == null ? null : linked * 100 + order);
   if (id == null) return null;
   return {
     step_id: id,
     title: readText(row, "title"),
-    step_order: readNumber(row, "step_order"),
+    step_order: order,
     detail: readText(row, "detail"),
-    pathway_id: pathwayId,
+    pathway_id: linked,
   };
+}
+
+function firstDataRow(data: unknown): Record<string, unknown> | null {
+  if (Array.isArray(data)) return asRow(data[0]);
+  return asRow(data);
+}
+
+function dataRows(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  return data == null ? [] : [data];
+}
+
+function nestedSteps(
+  value: unknown,
+  pathwayId: number,
+  idKey: string,
+): PathwayStepRecord[] {
+  const row = asRow(value);
+  const raw = row && Array.isArray(row.steps) ? row.steps : [];
+  return sortSteps(
+    raw
+      .map((item) => toStep(item, pathwayId, idKey))
+      .filter((item): item is PathwayStepRecord => item != null),
+  );
 }
 
 function toOpportunity(
@@ -545,7 +570,7 @@ function toDependentPathway(
     pathway_kind: readText(row, "pathway_kind"),
     title: readText(row, "title"),
     status: readText(row, "status"),
-    chosen: row.chosen === true,
+    chosen: readFlag(row.chosen),
     dependent_id: readNumber(row, "dependent_id") ?? dependentId,
   };
 }
@@ -603,69 +628,6 @@ export async function listCareerGoals(workerId: number): Promise<CareerGoalRecor
 export const CAREER_GOALS = ["career_growth", "better_job", "career_change"] as const;
 export type CareerGoalName = (typeof CAREER_GOALS)[number];
 
-const CAREER_PATHWAYS: Record<
-  CareerGoalName,
-  { use: string; kind: string; title: string; summary: string; target: string; missing: string }
-> = {
-  career_growth: {
-    use: "upskilling",
-    kind: "upskilling",
-    title: "Upskilling",
-    summary: "Short courses close a moderate gap against the next role.",
-    target: "Senior skilled trade",
-    missing: "supervision, blueprint reading",
-  },
-  better_job: {
-    use: "direct_employment",
-    kind: "direct_employment",
-    title: "Direct employment",
-    summary: "Current skills meet the role. Pathway is direct employment.",
-    target: "Employment in the current trade",
-    missing: "none",
-  },
-  career_change: {
-    use: "transition",
-    kind: "transition",
-    title: "Career transition",
-    summary: "Current trade does not meet the new role. Pathway is a transition.",
-    target: "A new trade",
-    missing: "new-trade foundation, bridge training",
-  },
-};
-
-const CAREER_STEPS: Record<string, Array<{ title: string; detail: string }>> = {
-  upskilling: [
-    { title: "Short targeted course", detail: "Close the listed missing skills" },
-    { title: "Practice on the current trade", detail: "Apply the course on the job" },
-    { title: "Counsellor review", detail: "Move status from initial toward final" },
-  ],
-  direct_employment: [
-    { title: "Match the current trade", detail: "Opening fits the skill passport" },
-    { title: "Direct employment", detail: "Apply without a bridge course" },
-    { title: "SDMS handoff", detail: "Redirect through the opportunity url" },
-  ],
-  transition: [
-    { title: "New-trade foundation", detail: "Start the skills the current trade lacks" },
-    { title: "Bridge course", detail: "Move from the old trade into the target role" },
-    { title: "Transition placement", detail: "Counsellor validates the new pathway" },
-  ],
-  higher_education: [
-    { title: "Stream and institute guidance", detail: "Degree or diploma options" },
-    { title: "Entrance and scholarship support", detail: "Application checklist" },
-    { title: "Education roadmap", detail: "Counsellor-validated plan" },
-  ],
-  employment: [
-    { title: "Career cluster shortlisting", detail: "Vocational and professional roles" },
-    { title: "Skill bridge courses", detail: "Portfolio and interview prep" },
-    { title: "Job match", detail: "Employer or apprenticeship opening" },
-  ],
-  self_employment: [
-    { title: "Enterprise orientation", detail: "Ideation and market basics" },
-    { title: "Micro-business incubation", detail: "Mentored sprint" },
-    { title: "Seed listing", detail: "SDMS self-employment scheme" },
-  ],
-};
-
 export function isCareerGoal(value: string): value is CareerGoalName {
   return (CAREER_GOALS as readonly string[]).includes(value);
 }
@@ -678,238 +640,6 @@ export function careerGoalForRole(role: NsqfRole): CareerGoalName {
   return "career_change";
 }
 
-const ROLE_PIN_KEY = "vridhi-role-pathways";
-
-export function pinRolePathway(workerId: number, careerGoalId: number, roleId: number) {
-  if (typeof window === "undefined") return;
-  const all = readRolePins();
-  const bucket = all[String(workerId)] ?? {};
-  bucket[String(careerGoalId)] = roleId;
-  all[String(workerId)] = bucket;
-  window.localStorage.setItem(ROLE_PIN_KEY, JSON.stringify(all));
-}
-
-export function pinnedRoleId(workerId: number, careerGoalId: number): number | null {
-  const value = readRolePins()[String(workerId)]?.[String(careerGoalId)];
-  return typeof value === "number" ? value : null;
-}
-
-export function findPinnedGoal(workerId: number, roleId: number): number | null {
-  const bucket = readRolePins()[String(workerId)] ?? {};
-  const match = Object.entries(bucket).find(([, pinned]) => pinned === roleId);
-  return match ? Number(match[0]) : null;
-}
-
-function readRolePins(): Record<string, Record<string, number>> {
-  if (typeof window === "undefined") return {};
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(ROLE_PIN_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as Record<string, Record<string, number>>;
-  } catch {
-    return {};
-  }
-}
-
-/** Same goal-to-pathway mapping as the backend build, for one saved career goal. */
-export function pathwayFromCareerGoal(
-  goal: CareerGoalRecord,
-  skill: string | null,
-  roles: NsqfRole[],
-  counsellors: CounsellorRecord[],
-  pinnedRole?: NsqfRole | null,
-): { pathway: WorkerPathwayRecord; steps: PathwayStepRecord[] } | null {
-  if (!goal.goal || !isCareerGoal(goal.goal)) return null;
-  const planned = CAREER_PATHWAYS[goal.goal];
-  const needle = (skill ?? "").trim().toLowerCase();
-  const pack =
-    pinnedRole ??
-    roles.find(
-      (role) =>
-        role.pathway_use === planned.use &&
-        (role.related_skill ?? "").trim().toLowerCase() === needle,
-    );
-  const sector = pack?.sector ?? null;
-  const title = pack?.job_role ?? planned.title;
-  const counsellor =
-    counsellors.find(
-      (row) => row.sector === sector && row.cadre === "subject_expert",
-    ) ?? counsellors.find((row) => row.cadre === "general");
-  const kind =
-    pinnedRole?.pathway_use && CAREER_STEPS[pinnedRole.pathway_use]
-      ? pinnedRole.pathway_use
-      : planned.kind;
-  const pathway: WorkerPathwayRecord = {
-    worker_pathway_id: -goal.career_goal_id,
-    sector,
-    qp_code: pack?.qp_code ?? null,
-    nsqf_level: pack?.nsqf_level ?? null,
-    counsellor_id: counsellor?.counsellor_id ?? null,
-    summary: pack
-      ? `${planned.summary} NSQF ${pack.qp_code ?? ""} ${title}.`
-      : `${(skill ?? "unspecified trade").trim() || "unspecified trade"} against ${planned.target}. Missing: ${planned.missing}.`,
-    pathway_kind: kind,
-    title,
-    status: "initial",
-    worker_id: goal.worker_id,
-  };
-  const steps = (CAREER_STEPS[kind] ?? []).map((step, index) => ({
-    step_id: goal.career_goal_id * 10 + index + 1,
-    title: step.title,
-    step_order: index + 1,
-    detail:
-      index === 0 && pathway.qp_code
-        ? `${step.detail} Pack ${pathway.qp_code} at NSQF level ${pathway.nsqf_level ?? 0}.`
-        : step.detail,
-    pathway_id: pathway.worker_pathway_id,
-  }));
-  return { pathway, steps };
-}
-
-export async function createCareerGoal(
-  workerId: number,
-  goal: CareerGoalName,
-): Promise<CareerGoalRecord> {
-  const data = await vulcanWrite<unknown>("POST", "/career_goal", {
-    worker_id: workerId,
-    goal,
-  });
-  const row = toGoal(data, workerId);
-  if (!row) throw new VridhiApiError("Could not save the career goal.", 500);
-  return row;
-}
-
-export async function triggerBuildSkillPassport(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-skill-passport", {});
-}
-
-export async function triggerBuildSkillGap(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-skill-gap", {});
-}
-
-export async function triggerBuildPathway(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-pathway", {});
-}
-
-export async function triggerBuildPathwaySteps(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-pathway-steps", {});
-}
-
-export async function triggerBuildOpportunity(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-opportunity", {});
-}
-
-export async function triggerBuildDependentOpportunity(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-dependent-opportunity", {});
-}
-
-/**
- * Trigger build-skill-passport. If this worker already has a passport, return it
- * right away; otherwise poll until a row appears (or timeout).
- */
-export async function ensureSkillPassport(
-  workerId: number,
-): Promise<SkillPassportRecord | null> {
-  const existing = await findPassportForWorker(workerId);
-  await triggerBuildSkillPassport().catch(() => undefined);
-  if (existing) return existing;
-  return waitForSkillPassport(workerId);
-}
-
-async function waitForSkillPassport(
-  workerId: number,
-): Promise<SkillPassportRecord | null> {
-  let latest = await findPassportForWorker(workerId);
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    if (latest) return latest;
-    await delayMs(1000);
-    latest = await findPassportForWorker(workerId);
-  }
-  return latest;
-}
-
-/**
- * After a career goal is saved: passport → skill gap → pathway → steps.
- * Polls after each stage so the UI lands on a pathway that already has steps.
- */
-export async function runWorkerPathwayTransforms(
-  workerId: number,
-  previousPathwayCount: number,
-): Promise<WorkerPathwayRecord[]> {
-  const existingPassport = await findPassportForWorker(workerId);
-  const beforePathways = await listWorkerPathways(workerId);
-  const beforeIds = new Set(beforePathways.map((row) => row.worker_pathway_id));
-
-  await triggerBuildSkillPassport().catch(() => undefined);
-  if (!existingPassport) await waitForSkillPassport(workerId);
-
-  await triggerBuildSkillGap().catch(() => undefined);
-  await waitForSkillGapGrowth(workerId);
-  await triggerBuildPathway().catch(() => undefined);
-  const pathways = await waitForWorkerPathwayGrowth(
-    workerId,
-    Math.max(previousPathwayCount, beforePathways.length),
-  );
-  await triggerBuildPathwaySteps().catch(() => undefined);
-  const newPathways = pathways.filter((row) => !beforeIds.has(row.worker_pathway_id));
-  const targets = newPathways.length > 0 ? newPathways : pathways.slice(0, 1);
-  await Promise.all(
-    targets.map((pathway) => waitForWorkerPathwaySteps(pathway.worker_pathway_id, 0)),
-  );
-  return pathways;
-}
-
-async function waitForSkillGapGrowth(workerId: number): Promise<void> {
-  const before = (await listSkillGaps(workerId)).length;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    await delayMs(1000);
-    const next = (await listSkillGaps(workerId)).length;
-    if (next > before) return;
-  }
-}
-
-async function waitForWorkerPathwayGrowth(
-  workerId: number,
-  previousCount: number,
-): Promise<WorkerPathwayRecord[]> {
-  let latest: WorkerPathwayRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listWorkerPathways(workerId);
-    if (latest.length > previousCount) return latest;
-    await delayMs(1200);
-  }
-  return latest;
-}
-
-export async function waitForWorkerPathwaySteps(
-  pathwayId: number,
-  previousCount = 0,
-): Promise<PathwayStepRecord[]> {
-  let latest: PathwayStepRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listWorkerSteps(pathwayId);
-    if (latest.length > previousCount) return latest;
-    await delayMs(1000);
-  }
-  return latest;
-}
-
-export async function waitForDependentPathwaySteps(
-  pathwayId: number,
-  previousCount = 0,
-): Promise<PathwayStepRecord[]> {
-  let latest: PathwayStepRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listDependentSteps(pathwayId);
-    if (latest.length > previousCount) return latest;
-    await delayMs(1000);
-  }
-  return latest;
-}
-
-function delayMs(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 export async function listWorkerPathways(workerId: number): Promise<WorkerPathwayRecord[]> {
   const rows = await listRows(
@@ -955,30 +685,6 @@ export type PsychometricScore = {
   recommended_pathway: "higher_education" | "employment" | "self_employment";
 };
 
-/** Same scoring as the backend `score_psychometric_assessment` tool. */
-export function scorePsychometricAnswers(prompts: readonly [number, number, number]): PsychometricScore {
-  const [first, second, third] = prompts;
-  let creative = 0;
-  let analytical = 0;
-  let enterprise = 0;
-  if (first === 1) creative += 1;
-  if (first === 2) analytical += 1;
-  if (first === 0) enterprise += 1;
-  if (second === 1) creative += 1;
-  if (second === 2) analytical += 1;
-  if (second === 0) enterprise += 1;
-  if (third === 0) enterprise += 2;
-  let recommended: PsychometricScore["recommended_pathway"] = "employment";
-  if (third === 2) recommended = "higher_education";
-  else if (third === 0) recommended = "self_employment";
-  return {
-    creative: Math.round((creative / 2) * 100),
-    analytical: Math.round((analytical / 2) * 100),
-    enterprise: Math.round((enterprise / 4) * 100),
-    recommended_pathway: recommended,
-  };
-}
-
 export function parsePsychometricAnswers(value: string | null): [number, number, number] | null {
   const parts = (value ?? "").split("|").map((part) => Number(part.trim()));
   if (parts.length < 3 || parts.slice(0, 3).some((part) => !Number.isInteger(part))) return null;
@@ -995,23 +701,11 @@ export async function createDependent(body: {
   education: string;
 }): Promise<DependentRecord> {
   const data = await vulcanWrite<unknown>("POST", "/dependent", body);
-  const row = toDependent(data, body.worker_id);
+  const row = toDependent(firstDataRow(data) ?? data, body.worker_id);
   if (!row) throw new VridhiApiError("Could not create the dependent.", 500);
   return row;
 }
 
-export async function createAssessment(
-  dependentId: number,
-  answers: string,
-): Promise<AssessmentRecord> {
-  const data = await vulcanWrite<unknown>("POST", "/assessment", {
-    dependent_id: dependentId,
-    answers,
-  });
-  const row = toAssessment(data, dependentId);
-  if (!row) throw new VridhiApiError("Could not save the assessment.", 500);
-  return row;
-}
 
 export async function listAssessments(dependentId: number): Promise<AssessmentRecord[]> {
   const rows = await listRows(
@@ -1039,23 +733,6 @@ export async function listWorkerAssessments(
     .filter((row): row is WorkerAssessmentRecord => row != null);
 }
 
-export async function createWorkerAssessment(
-  workerId: number,
-  answers: string,
-): Promise<WorkerAssessmentRecord> {
-  const data = await vulcanWrite<unknown>("POST", "/worker_assessment", {
-    worker_id: workerId,
-    answers,
-  });
-  const row = toWorkerAssessment(data, workerId);
-  if (!row) throw new VridhiApiError("Could not save the assessment.", 500);
-  return row;
-}
-
-/** Queue scoring of worker psychometric answers into worker assessment results. */
-export async function triggerScoreWorkerAssessment(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/score-worker-assessment", {});
-}
 
 function toWorkerAssessment(value: unknown, workerId: number): WorkerAssessmentRecord | null {
   const row = asRow(value);
@@ -1067,21 +744,6 @@ function toWorkerAssessment(value: unknown, workerId: number): WorkerAssessmentR
     answers: readText(row, "answers"),
     worker_id: readNumber(row, "worker_id") ?? workerId,
   };
-}
-
-/** Queue the psychometric scoring job for every assessment. */
-export async function triggerScoreAssessment(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/score-assessment", {});
-}
-
-/** Queue pathway creation from every assessment result. */
-export async function triggerBuildDependentPathways(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-dependent-pathways", {});
-}
-
-/** Queue step creation from every dependent pathway. */
-export async function triggerBuildDependentPathwaySteps(): Promise<void> {
-  await vulcanWrite("POST", "/entities/transform/build-dependent-pathway-steps", {});
 }
 
 function toAssessment(value: unknown, dependentId: number): AssessmentRecord | null {
@@ -1119,13 +781,18 @@ export async function listAssessmentResults(
     .filter((row): row is AssessmentResultRecord => row != null);
 }
 
+/** A new test appends another set. Screens show the newest three for this dependent. */
 export async function listDependentPathways(
   dependentId: number,
 ): Promise<DependentPathwayRecord[]> {
-  const rows = await listRows(`/dependent_pathway?dependent_id=${dependentId}&limit=20`);
+  const rows = await listRows(
+    `/dependent_pathway?dependent_id=${dependentId}&limit=50&sortBy=dependent_pathway_id&sortOrder=DESC`,
+  );
   return rows
     .map((row) => toDependentPathway(row, dependentId))
-    .filter((row): row is DependentPathwayRecord => row != null);
+    .filter((row): row is DependentPathwayRecord => row != null)
+    .sort((a, b) => b.dependent_pathway_id - a.dependent_pathway_id)
+    .slice(0, 3);
 }
 
 export async function listDependentSteps(pathwayId: number): Promise<PathwayStepRecord[]> {
@@ -1158,158 +825,10 @@ export async function listCounsellors(search?: string): Promise<CounsellorRecord
   return rows.map(toCounsellor).filter((row): row is CounsellorRecord => row != null);
 }
 
-export async function listAllWorkerPathways(): Promise<WorkerPathwayRecord[]> {
-  const rows = await listRows("/worker_pathway?limit=20");
-  return rows
-    .map((row) => toWorkerPathway(row, 0))
-    .filter((row): row is WorkerPathwayRecord => row != null);
-}
-
-export async function listAllDependentPathways(): Promise<DependentPathwayRecord[]> {
-  const rows = await listRows("/dependent_pathway?limit=20");
-  return rows
-    .map((row) => toDependentPathway(row, 0))
-    .filter((row): row is DependentPathwayRecord => row != null);
-}
-
-export async function markWorkerPathwayFinal(
-  pathwayId: number,
-): Promise<OpportunityRecord[]> {
-  await vulcanWrite("PATCH", `/worker_pathway/${pathwayId}`, { status: "final" });
-  await triggerBuildOpportunity().catch(() => undefined);
-  return waitForWorkerOpportunities(pathwayId, 0);
-}
-
-export async function markDependentPathwayFinal(
-  pathwayId: number,
-): Promise<OpportunityRecord[]> {
-  await vulcanWrite("PATCH", `/dependent_pathway/${pathwayId}`, {
-    status: "final",
-    chosen: true,
-  });
-  await triggerBuildDependentOpportunity().catch(() => undefined);
-  return waitForDependentOpportunities(pathwayId, 0);
-}
-
-/**
- * For a final pathway with no opportunity rows yet: run build-opportunity and poll.
- */
-export async function ensureWorkerOpportunities(
-  pathwayId: number,
-  status: string | null,
-): Promise<OpportunityRecord[]> {
-  const existing = await listWorkerOpportunities(pathwayId);
-  if (existing.length > 0 || status !== "final") return existing;
-  await triggerBuildOpportunity().catch(() => undefined);
-  return waitForWorkerOpportunities(pathwayId, 0);
-}
-
-/**
- * For a final dependent pathway with no opportunity rows yet: run build-dependent-opportunity.
- */
-export async function ensureDependentOpportunities(
-  pathwayId: number,
-  status: string | null,
-): Promise<OpportunityRecord[]> {
-  const existing = await listDependentOpportunities(pathwayId);
-  if (existing.length > 0 || status !== "final") return existing;
-  await triggerBuildDependentOpportunity().catch(() => undefined);
-  return waitForDependentOpportunities(pathwayId, 0);
-}
-
-async function waitForWorkerOpportunities(
-  pathwayId: number,
-  previousCount: number,
-): Promise<OpportunityRecord[]> {
-  let latest: OpportunityRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listWorkerOpportunities(pathwayId);
-    if (latest.length > previousCount) return latest;
-    await delayMs(1000);
-  }
-  return latest;
-}
-
-async function waitForDependentOpportunities(
-  pathwayId: number,
-  previousCount: number,
-): Promise<OpportunityRecord[]> {
-  let latest: OpportunityRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listDependentOpportunities(pathwayId);
-    if (latest.length > previousCount) return latest;
-    await delayMs(1000);
-  }
-  return latest;
-}
-
-export async function chooseDependentPathway(pathwayId: number, siblingIds: number[]): Promise<void> {
-  await vulcanWrite("PATCH", `/dependent_pathway/${pathwayId}`, { chosen: true });
-  await Promise.all(
-    siblingIds
-      .filter((id) => id !== pathwayId)
-      .map((id) => vulcanWrite("PATCH", `/dependent_pathway/${id}`, { chosen: false })),
-  );
-}
-
-const DEPENDENT_PIN_KEY = "vridhi-dependent-choice";
-
-export function pinDependentPathway(pathway: DependentPathwayRecord) {
-  if (typeof window === "undefined") return;
-  const all = readDependentPins();
-  all[String(pathway.dependent_id)] = pathway;
-  window.localStorage.setItem(DEPENDENT_PIN_KEY, JSON.stringify(all));
-}
-
-export function pinnedDependentPathway(dependentId: number): DependentPathwayRecord | null {
-  const value = readDependentPins()[String(dependentId)];
-  if (!value || value.dependent_id !== dependentId) return null;
-  return value;
-}
-
-function readDependentPins(): Record<string, DependentPathwayRecord> {
-  if (typeof window === "undefined") return {};
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(DEPENDENT_PIN_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as Record<string, DependentPathwayRecord>;
-  } catch {
-    return {};
-  }
-}
-
-export function stepsForPathwayKind(kind: string, pathwayId: number): PathwayStepRecord[] {
-  return (CAREER_STEPS[kind] ?? []).map((step, index) => ({
-    step_id: Math.abs(pathwayId) * 10 + index + 1,
-    title: step.title,
-    step_order: index + 1,
-    detail: step.detail,
-    pathway_id: pathwayId,
-  }));
-}
 
 export async function viewCounsellor(counsellorId: number): Promise<CounsellorRecord | null> {
   const { data } = await vulcan<unknown>(`/counsellor/${counsellorId}`);
   return toCounsellor(data);
-}
-
-export async function loadWorkerScreen(workerId: number): Promise<WorkerScreen> {
-  const [experiences, qualifications, goals, gaps, pathways, dependents] = await Promise.all([
-    listExperience(workerId),
-    listQualifications(workerId),
-    listCareerGoals(workerId),
-    listSkillGaps(workerId),
-    listWorkerPathways(workerId),
-    listDependents(workerId),
-  ]);
-  return {
-    experiences,
-    qualifications,
-    goal: goals[0] ?? null,
-    gaps,
-    pathways,
-    dependents,
-  };
 }
 
 export type NsqfRole = {
@@ -1321,6 +840,9 @@ export type NsqfRole = {
   related_skill: string | null;
   pathway_use: string | null;
   description: string | null;
+  matches_recommendation: boolean;
+  worker_assessment_result_id: number | null;
+  recommended_pathway: string | null;
 };
 
 export const ROLE_PATHWAY_USE: Record<GapLevel, string> = {
@@ -1329,14 +851,15 @@ export const ROLE_PATHWAY_USE: Record<GapLevel, string> = {
   zero: "direct_employment",
 };
 
-/** Gap bucket from the catalog pathway_use on that job role. */
+/** Gap bucket for the three trade packs. Film and dependent packs are not a gap. */
 export function skillGapForRole(
   _worker: { skill: string | null; nsqf_level: number | null },
   role: NsqfRole,
-): GapLevel {
+): GapLevel | null {
   if (role.pathway_use === ROLE_PATHWAY_USE.zero) return "zero";
   if (role.pathway_use === ROLE_PATHWAY_USE.moderate) return "moderate";
-  return "significant";
+  if (role.pathway_use === ROLE_PATHWAY_USE.significant) return "significant";
+  return null;
 }
 
 function toNsqfRole(value: unknown): NsqfRole | null {
@@ -1353,6 +876,9 @@ function toNsqfRole(value: unknown): NsqfRole | null {
     related_skill: readText(row, "related_skill"),
     pathway_use: readText(row, "pathway_use"),
     description: readText(row, "description"),
+    matches_recommendation: row.matches_recommendation === true,
+    worker_assessment_result_id: readNumber(row, "worker_assessment_result_id"),
+    recommended_pathway: readText(row, "recommended_pathway"),
   };
 }
 
@@ -1365,13 +891,318 @@ export async function listNsqfRoles(): Promise<NsqfRole[]> {
     .filter((row): row is NsqfRole => row != null);
 }
 
+/** NSQF job roles the backend selected for one worker. */
+export async function listWorkerNsqfRoles(workerId: number): Promise<NsqfRole[]> {
+  const rows = await listRows(`/worker-nsqf-roles?worker_id=${workerId}`);
+  return rows
+    .map(toNsqfRole)
+    .filter((row): row is NsqfRole => row != null);
+}
+
 export function keptDependentPathway(
   pathways: DependentPathwayRecord[],
   recommended: string | null,
 ): DependentPathwayRecord | null {
   return (
-    pathways.find((pathway) => pathway.pathway_kind === recommended) ??
     pathways.find((pathway) => pathway.chosen) ??
+    pathways.find((pathway) => pathway.pathway_kind === recommended) ??
     null
   );
+}
+
+export type WorkerAssessmentResult = {
+  worker_assessment_result_id: number;
+  creative: number | null;
+  analytical: number | null;
+  enterprise: number | null;
+  recommended_pathway: string | null;
+  worker_id: number;
+};
+
+export type WorkerCareer = {
+  worker: WorkerRecord | null;
+  passport: SkillPassportRecord | null;
+  goals: CareerGoalRecord[];
+  gaps: SkillGapRecord[];
+  pathways: WorkerPathwayRecord[];
+  steps: PathwayStepRecord[];
+  assessment: WorkerAssessmentResult | null;
+};
+
+function toWorkerAssessmentResult(
+  value: unknown,
+  workerId: number,
+): WorkerAssessmentResult | null {
+  const row = asRow(value);
+  if (!row) return null;
+  const id = readNumber(row, "worker_assessment_result_id");
+  if (id == null) return null;
+  return {
+    worker_assessment_result_id: id,
+    creative: readNumber(row, "creative"),
+    analytical: readNumber(row, "analytical"),
+    enterprise: readNumber(row, "enterprise"),
+    recommended_pathway: readText(row, "recommended_pathway"),
+    worker_id: readNumber(row, "worker_id") ?? workerId,
+  };
+}
+
+const emptyCareer = (worker: WorkerRecord | null): WorkerCareer => ({
+  worker,
+  passport: null,
+  goals: [],
+  gaps: [],
+  pathways: [],
+  steps: [],
+  assessment: null,
+});
+
+/** Passport, goal, gap, pathways, steps, and the worker test result for one person. */
+export async function loadWorkerCareer(workerId: number): Promise<WorkerCareer> {
+  const { data } = await vulcan<unknown>(`/worker-career?worker_id=${workerId}`);
+  const row = firstDataRow(data);
+  if (!row) return emptyCareer(null);
+  const worker = toWorker(row.worker) ?? null;
+  const fromPathways = pathwaysAndSteps(row.pathways, workerId);
+  const looseSteps = Array.isArray(row.steps)
+    ? sortSteps(
+        row.steps
+          .map((item) => toStep(item, 0, "worker_pathway_step_id"))
+          .filter((item): item is PathwayStepRecord => item != null),
+      )
+    : [];
+  const snapshotPassport = readPassport(row.passport);
+  return {
+    worker,
+    passport: snapshotPassport ?? (await findPassportForWorker(workerId)),
+    goals: arrayOf(row.goals)
+      .map((item) => toGoal(item, workerId))
+      .filter((item): item is CareerGoalRecord => item != null),
+    gaps: arrayOf(row.gaps)
+      .map((item) => toSkillGap(item, workerId))
+      .filter((item): item is SkillGapRecord => item != null),
+    pathways: fromPathways.pathways,
+    steps: mergeSteps(fromPathways.steps, looseSteps),
+    assessment: toWorkerAssessmentResult(row.assessment_result, workerId),
+  };
+}
+
+function arrayOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function pathwaysAndSteps(
+  value: unknown,
+  workerId: number,
+): { pathways: WorkerPathwayRecord[]; steps: PathwayStepRecord[] } {
+  const pathways: WorkerPathwayRecord[] = [];
+  const steps: PathwayStepRecord[] = [];
+  for (const item of arrayOf(value)) {
+    const pathway = toWorkerPathway(item, workerId);
+    if (!pathway || pathway.worker_pathway_id <= 0) continue;
+    pathways.push(pathway);
+    steps.push(...nestedSteps(item, pathway.worker_pathway_id, "worker_pathway_step_id"));
+  }
+  return { pathways, steps };
+}
+
+function mergeSteps(primary: PathwayStepRecord[], extra: PathwayStepRecord[]): PathwayStepRecord[] {
+  const seen = new Set(primary.map((step) => `${step.pathway_id}:${step.step_id}`));
+  const merged = [...primary];
+  for (const step of extra) {
+    const key = `${step.pathway_id}:${step.step_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(step);
+  }
+  return sortSteps(merged);
+}
+
+export function stepsForPathway(
+  steps: PathwayStepRecord[],
+  pathwayId: number,
+): PathwayStepRecord[] {
+  return sortSteps(steps.filter((step) => step.pathway_id === pathwayId));
+}
+
+/** Scores the three answers and stores the worker assessment result. */
+export async function scoreWorkerAssessment(
+  workerId: number,
+  answers: string,
+): Promise<WorkerAssessmentResult> {
+  const data = await vulcanWrite<unknown>("POST", "/worker-assessment-score", {
+    worker_id: workerId,
+    answers,
+  });
+  const row = toWorkerAssessmentResult(firstDataRow(data), workerId);
+  if (!row) throw new VridhiApiError("Could not score the assessment.", 500);
+  return row;
+}
+
+export type SavedWorkerPathway = {
+  pathway: WorkerPathwayRecord;
+  steps: PathwayStepRecord[];
+};
+
+/**
+ * Creates one pathway for the worker.
+ * Pass the tapped role id. Omit it when the worker picked a goal and not a role.
+ */
+export async function createWorkerPathway(input: {
+  worker_id: number;
+  goal: CareerGoalName;
+  nsqf_qualification_id?: number;
+}): Promise<SavedWorkerPathway> {
+  const body: Record<string, unknown> = {
+    worker_id: input.worker_id,
+    goal: input.goal,
+  };
+  if (input.nsqf_qualification_id != null) {
+    body.nsqf_qualification_id = input.nsqf_qualification_id;
+  }
+  const data = await vulcanWrite<unknown>("POST", "/worker-pathway", body);
+  const raw = firstDataRow(data);
+  const pathway = raw ? toWorkerPathway(raw, input.worker_id) : null;
+  if (!pathway || pathway.worker_pathway_id <= 0) {
+    throw new VridhiApiError("Could not save the pathway.", 500);
+  }
+  return {
+    pathway,
+    steps: raw ? nestedSteps(raw, pathway.worker_pathway_id, "worker_pathway_step_id") : [],
+  };
+}
+
+export type DependentPathwayBundle = {
+  pathway: DependentPathwayRecord;
+  steps: PathwayStepRecord[];
+};
+
+/** Scores a dependent and returns the three pathways, each with steps. */
+export async function saveDependentAssessment(
+  dependentId: number,
+  answers: string,
+): Promise<DependentPathwayBundle[]> {
+  const data = await vulcanWrite<unknown>("POST", "/dependent-assessment", {
+    dependent_id: dependentId,
+    answers,
+  });
+  return dataRows(data).flatMap((item) => {
+    const pathway = toDependentPathway(item, dependentId);
+    if (!pathway || pathway.dependent_pathway_id <= 0) return [];
+    return [
+      {
+        pathway,
+        steps: nestedSteps(item, pathway.dependent_pathway_id, "dependent_pathway_step_id"),
+      },
+    ];
+  });
+}
+
+/**
+ * Keeps a different dependent pathway. The assessment already marks one row chosen.
+ * Call this only when the person taps an alternative.
+ */
+export async function chooseDependentPathway(
+  dependentId: number,
+  pathwayKind: string,
+): Promise<DependentPathwayRecord> {
+  const data = await vulcanWrite<unknown>("POST", "/dependent-pathway/choose", {
+    dependent_id: dependentId,
+    pathway_kind: pathwayKind,
+  });
+  const pathway = toDependentPathway(firstDataRow(data), dependentId);
+  if (!pathway || pathway.dependent_pathway_id <= 0) {
+    throw new VridhiApiError("Could not keep that pathway.", 500);
+  }
+  return { ...pathway, chosen: true };
+}
+
+/** The third answer is the recommended dependent pathway kind. */
+export function dependentKindFromAnswers(answers: string): "higher_education" | "self_employment" | "employment" {
+  const third = answers.split("|")[2];
+  if (third === "2") return "higher_education";
+  if (third === "0") return "self_employment";
+  return "employment";
+}
+
+export type CaseloadPathway = {
+  person: "worker" | "dependent";
+  id: number;
+  title: string | null;
+  pathway_kind: string | null;
+  status: string | null;
+  chosen: boolean;
+  summary: string | null;
+  sector: string | null;
+  qp_code: string | null;
+  nsqf_level: number | null;
+  counsellor_id: number | null;
+  steps: PathwayStepRecord[];
+};
+
+export async function listCounsellorCaseload(counsellorId: number): Promise<CaseloadPathway[]> {
+  const rows = await listRows(`/counsellor-caseload?counsellor_id=${counsellorId}`);
+  return rows
+    .map(toCaseloadPathway)
+    .filter((row): row is CaseloadPathway => row != null);
+}
+
+function toCaseloadPathway(value: unknown): CaseloadPathway | null {
+  const row = asRow(value);
+  if (!row) return null;
+  const person = readText(row, "person");
+  const workerId = readNumber(row, "worker_pathway_id");
+  const dependentId = readNumber(row, "dependent_pathway_id");
+  const isDependent = person === "dependent" || (person !== "worker" && dependentId != null && workerId == null);
+  const id = isDependent ? dependentId : workerId;
+  if (id == null || id <= 0) return null;
+  const idKey = isDependent ? "dependent_pathway_step_id" : "worker_pathway_step_id";
+  return {
+    person: isDependent ? "dependent" : "worker",
+    id,
+    title: readText(row, "title"),
+    pathway_kind: readText(row, "pathway_kind"),
+    status: readText(row, "status"),
+    chosen: readFlag(row.chosen),
+    summary: readText(row, "summary"),
+    sector: readText(row, "sector"),
+    qp_code: readText(row, "qp_code"),
+    nsqf_level: readNumber(row, "nsqf_level"),
+    counsellor_id: readNumber(row, "counsellor_id"),
+    steps: nestedSteps(row, id, idKey),
+  };
+}
+
+/** Marks a worker pathway final and returns its opportunity. */
+export async function finaliseWorkerPathway(pathwayId: number): Promise<OpportunityRecord | null> {
+  const data = await vulcanWrite<unknown>("POST", "/worker-opportunity", {
+    worker_pathway_id: pathwayId,
+  });
+  return toOpportunity(firstDataRow(data), pathwayId, "worker_opportunity_id");
+}
+
+/** Marks a dependent pathway final and returns its opportunity. */
+export async function finaliseDependentPathway(
+  pathwayId: number,
+): Promise<OpportunityRecord | null> {
+  const data = await vulcanWrite<unknown>("POST", "/dependent-opportunity", {
+    dependent_pathway_id: pathwayId,
+  });
+  return toOpportunity(firstDataRow(data), pathwayId, "dependent_opportunity_id");
+}
+
+export function scoreFromResult(
+  result: { creative: number | null; analytical: number | null; enterprise: number | null; recommended_pathway: string | null } | null,
+): PsychometricScore | null {
+  if (!result) return null;
+  const recommended = result.recommended_pathway;
+  return {
+    creative: result.creative ?? 0,
+    analytical: result.analytical ?? 0,
+    enterprise: result.enterprise ?? 0,
+    recommended_pathway:
+      recommended === "higher_education" || recommended === "self_employment" || recommended === "employment"
+        ? recommended
+        : "employment",
+  };
 }

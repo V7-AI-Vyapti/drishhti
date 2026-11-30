@@ -21,38 +21,45 @@ export function LandingPage() {
   return (
     <div>
       {/* Pulled up under the sticky header so the header sits on the hero itself */}
-      <section className="grain hero-bg relative isolate -mt-[4.25rem] overflow-hidden text-white">
+      <section className="hero-bg relative isolate -mt-[4.25rem] overflow-hidden text-slate-900">
         <Image
-          src="https://images.unsplash.com/photo-1504917595217-d4dc5ebe6122?auto=format&fit=crop&w=2400&q=80"
+          src="https://images.unsplash.com/photo-1531834685032-c34bf0d84c77?auto=format&fit=crop&w=2400&q=80"
           alt=""
           fill
           priority
-          className="hero-photo object-cover object-[center_28%]"
+          className="hero-photo object-cover object-[82%_32%]"
           sizes="100vw"
         />
-        <div className="hero-tint absolute inset-0" />
+        <div className="hero-tint absolute inset-0 max-lg:hidden" />
+        <div
+          className="absolute inset-0 lg:hidden"
+          style={{
+            background:
+              "linear-gradient(180deg, #f8fafc 0%, #f8fafc 70%, rgba(248,250,252,0.72) 86%, rgba(248,250,252,0.15) 100%)",
+          }}
+        />
         <div className="hero-scrim absolute inset-0" />
 
         <div className="relative z-10 mx-auto grid min-h-dvh max-w-6xl items-center gap-12 px-4 pt-[8.25rem] pb-16 sm:px-6 sm:pt-[9.25rem] sm:pb-20 lg:grid-cols-[1.15fr_0.85fr]">
-          <div className="max-w-2xl">
-            <p className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-sm font-semibold text-white/90 backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-[#5eead4]" />
+          <div className="max-w-2xl rounded-[2rem] bg-white px-6 py-8 shadow-[0_24px_60px_-36px_rgba(15,23,42,0.45)] ring-1 ring-slate-200/80 sm:px-8 sm:py-10">
+            <p className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/80 px-3.5 py-1.5 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-teal" />
               {t.heroEyebrow}
             </p>
 
-            <h1 className="animate-rise-in mt-6 font-display text-[3.4rem] leading-[1.15] font-extrabold tracking-tight text-white sm:text-7xl sm:leading-[1.12] lg:text-8xl">
+            <h1 className="animate-rise-in mt-6 font-display text-5xl leading-[1.12] font-extrabold tracking-tight text-slate-900 sm:text-6xl lg:text-7xl">
               {t.brand}
             </h1>
 
             <p
-              className={`text-brand-on-dark animate-fade-up-delay mt-4 max-w-lg pb-1 text-2xl leading-snug font-bold sm:text-3xl ${
+              className={`animate-fade-up-delay mt-4 max-w-lg pb-1 text-2xl leading-snug font-bold text-[#1e40af] sm:text-3xl ${
                 locale === "en" ? "font-display" : "font-sans"
               }`}
             >
               {t.heroTitle.split("\n").join(" ")}
             </p>
 
-            <p className="animate-fade-up-delay mt-5 max-w-xl text-lg leading-relaxed text-slate-200/85">
+            <p className="animate-fade-up-delay mt-5 max-w-xl text-lg leading-relaxed font-medium text-slate-800">
               {t.heroBody}
             </p>
 
@@ -63,20 +70,20 @@ export function LandingPage() {
           </div>
 
           <div className="animate-fade-up-delay hidden lg:block">
-            <div className="rounded-[2rem] border border-white/15 bg-white/[0.07] p-7 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.6)] backdrop-blur-xl">
-              <p className="text-sm font-semibold text-[#5eead4]">
+            <div className="rounded-[2rem] border border-white bg-white p-7 shadow-[0_30px_80px_-36px_rgba(15,23,42,0.35)]">
+              <p className="text-sm font-semibold text-[#0f766e]">
                 {t.heroPanelTitle}
               </p>
               <ol className="mt-6 space-y-3">
                 {heroSteps.map((step, i) => (
                   <li
                     key={step}
-                    className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3.5"
+                    className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5"
                   >
                     <span className="bg-brand flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white">
                       {i + 1}
                     </span>
-                    <span className="text-base leading-snug font-medium text-white/95">
+                    <span className="text-base leading-snug font-medium text-slate-800">
                       {step}
                     </span>
                   </li>

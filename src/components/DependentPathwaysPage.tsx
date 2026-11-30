@@ -10,12 +10,10 @@ import {
   findWorkerByPhone,
   keptDependentPathway,
   listAssessmentResults,
-  ensureDependentOpportunities,
+  listDependentOpportunities,
   listDependentPathways,
   listDependentSteps,
   listDependents,
-  pinnedDependentPathway,
-  stepsForPathwayKind,
   viewCounsellor,
   type CounsellorRecord,
   type DependentPathwayRecord,
@@ -61,15 +59,10 @@ export function DependentPathwaysPage() {
         const dependents = worker ? await listDependents(worker.worker_id) : [];
         const members = await Promise.all(
           dependents.map(async (dependent) => {
-            const [stored, results] = await Promise.all([
+            const [pathways, results] = await Promise.all([
               listDependentPathways(dependent.dependent_id),
               listAssessmentResults(dependent.dependent_id),
             ]);
-            const pinned = pinnedDependentPathway(dependent.dependent_id);
-            const pathways =
-              pinned && !stored.some((row) => row.pathway_kind === pinned.pathway_kind)
-                ? [...stored, pinned]
-                : stored;
             return {
               dependent,
               pathways,
@@ -77,7 +70,9 @@ export function DependentPathwaysPage() {
             };
           }),
         );
-        const listed = members.flatMap((member) => member.pathways);
+        const listed = members
+          .flatMap((member) => member.pathways)
+          .filter((row) => row.dependent_pathway_id > 0);
         const recommended = members
           .map((member) => keptDependentPathway(member.pathways, member.recommended))
           .find((row) => row != null);
@@ -99,18 +94,11 @@ export function DependentPathwaysPage() {
           }
           return;
         }
-        const [steps, opportunities, counsellor] =
-          pathway.dependent_pathway_id < 0
-            ? [
-                stepsForPathwayKind(pathway.pathway_kind ?? "", pathway.dependent_pathway_id),
-                [] as OpportunityRecord[],
-                null,
-              ]
-            : await Promise.all([
-                listDependentSteps(pathway.dependent_pathway_id),
-                ensureDependentOpportunities(pathway.dependent_pathway_id, pathway.status),
-                pathway.counsellor_id ? viewCounsellor(pathway.counsellor_id) : Promise.resolve(null),
-              ]);
+        const [steps, opportunities, counsellor] = await Promise.all([
+          listDependentSteps(pathway.dependent_pathway_id),
+          listDependentOpportunities(pathway.dependent_pathway_id),
+          pathway.counsellor_id ? viewCounsellor(pathway.counsellor_id) : Promise.resolve(null),
+        ]);
         if (!cancelled) {
           setData({ status: "ready", members, pathway, steps, opportunities, counsellor });
         }
@@ -185,9 +173,7 @@ export function DependentPathwaysPage() {
                     {member.pathways.map((pathway) => {
                       const selected =
                         pathway.dependent_pathway_id === ready.pathway?.dependent_pathway_id;
-                      const recommended =
-                        keptDependentPathway(member.pathways, member.recommended)
-                          ?.dependent_pathway_id === pathway.dependent_pathway_id;
+                      const recommended = pathway.pathway_kind === member.recommended;
                       return (
                         <Link
                           key={pathway.dependent_pathway_id}

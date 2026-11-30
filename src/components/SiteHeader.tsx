@@ -32,13 +32,13 @@ export function SiteHeader() {
     };
   }, [onHome]);
 
-  const inverted = onHome && overHero;
+  const onLightHero = onHome && overHero;
 
   return (
     <header
       className={`sticky top-0 z-40 transition-colors duration-300 ${
-        inverted
-          ? "border-b border-white/10 bg-[#0b1120]/35 backdrop-blur-xl"
+        onLightHero
+          ? "border-b border-slate-200/70 bg-white/65 backdrop-blur-xl"
           : "border-b border-border bg-surface/90 backdrop-blur-md"
       }`}
     >
@@ -52,14 +52,14 @@ export function SiteHeader() {
           <div className="min-w-0 leading-tight">
             <p
               className={`truncate font-display text-lg font-bold tracking-tight transition-colors ${
-                inverted ? "text-white" : "text-foreground"
+                onLightHero ? "text-slate-900" : "text-foreground"
               }`}
             >
               {t.brand}
             </p>
             <p
               className={`truncate text-[11px] transition-colors ${
-                inverted ? "text-white/65" : "text-muted"
+                onLightHero ? "text-slate-500" : "text-muted"
               }`}
             >
               {t.brandTagline}
@@ -68,16 +68,12 @@ export function SiteHeader() {
         </Link>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <ThemeToggle variant={inverted ? "dark" : "light"} />
-          <LanguageSwitcher variant={inverted ? "dark" : "light"} />
+          <ThemeToggle variant="light" />
+          <LanguageSwitcher variant="light" />
           {onHome ? (
             <Link
               href="/login"
-              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                inverted
-                  ? "bg-white text-[#1d4ed8] hover:bg-[#eff6ff]"
-                  : "bg-brand text-white hover:brightness-110"
-              }`}
+              className="bg-brand rounded-full px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
             >
               {t.headerLogin}
             </Link>

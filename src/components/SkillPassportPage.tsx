@@ -7,10 +7,10 @@ import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
-  ensureSkillPassport,
   findWorkerByPhone,
   listExperience,
   listQualifications,
+  loadWorkerCareer,
   type ExperienceRecord,
   type QualificationRecord,
   type SkillPassportRecord,
@@ -56,11 +56,12 @@ export function SkillPassportPage() {
           }
           return;
         }
-        const [passport, experiences, qualifications] = await Promise.all([
-          ensureSkillPassport(worker.worker_id),
+        const [career, experiences, qualifications] = await Promise.all([
+          loadWorkerCareer(worker.worker_id),
           listExperience(worker.worker_id),
           listQualifications(worker.worker_id),
         ]);
+        const passport = career.passport;
         if (!cancelled) {
           setData({ status: "ready", worker, passport, experiences, qualifications });
         }

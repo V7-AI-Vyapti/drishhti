@@ -30,7 +30,7 @@ const en = {
   themeToLight: "Switch to light theme",
   themeToDark: "Switch to dark theme",
 
-  heroEyebrow: "For labour · skill to work",
+  heroEyebrow: "Skills that take you forward",
   heroTitle: "Your skills.\nBetter work.",
   heroBody:
     "Vriddhi helps labourers show their skills, close gaps, and find jobs — in Hindi, Telugu or English, on your phone.",
@@ -153,7 +153,7 @@ const en = {
 
   vacancyEyebrow: "Openings",
   vacancyTitle: "Industry vacancy",
-  vacancyBody: "Every job role in the qualification catalog.",
+  vacancyBody: "Job roles prepared for you.",
   vacancyGapButton: "Skill gap analysis",
   vacancyLoading: "Loading job roles…",
   vacancyEmpty: "No job roles are listed yet.",
@@ -170,6 +170,7 @@ const en = {
   vacancyFilterPathway: "Pathway",
   vacancyNoMatch: "No job roles match this search.",
   vacancyAddPathway: "Add as pathway",
+  vacancyRecommended: "Matches your test",
   vacancyAdding: "Saving…",
   vacancyApply: "Apply",
   vacancyApplyTitle: "Apply on Naipunyam",
@@ -302,6 +303,8 @@ const en = {
   depEnterprise: "Enterprise",
   depOptions: "Pathway options",
   depKeep: "This is the pathway to keep.",
+  depKeepThis: "Keep this pathway",
+  depOpenPathway: "Open pathway",
   depBack: "Back to dependents",
   depAdd: "Add dependent",
   depSave: "Save and start test",
@@ -363,7 +366,7 @@ const hi = {
   themeToLight: "लाइट थीम पर जाएँ",
   themeToDark: "डार्क थीम पर जाएँ",
 
-  heroEyebrow: "मज़दूरों के लिए · कौशल से काम तक",
+  heroEyebrow: "कौशल जो आपको आगे ले जाए",
   heroTitle: "आपका कौशल।\nबेहतर काम।",
   heroBody:
     "वृद्धि मज़दूरों को अपना कौशल दिखाने, कमी पूरी करने और सही नौकरी पाने में मदद करती है — हिन्दी, तेलुगु या अंग्रेज़ी में, आपके फ़ोन पर।",
@@ -486,7 +489,7 @@ const hi = {
 
   vacancyEyebrow: "रिक्तियाँ",
   vacancyTitle: "उद्योग रिक्ति",
-  vacancyBody: "योग्यता सूची की हर नौकरी।",
+  vacancyBody: "आपके लिए चुनी गई नौकरियाँ।",
   vacancyGapButton: "कौशल कमी विश्लेषण",
   vacancyLoading: "नौकरियाँ लोड हो रही हैं…",
   vacancyEmpty: "अभी कोई नौकरी सूची में नहीं है।",
@@ -503,6 +506,7 @@ const hi = {
   vacancyFilterPathway: "रास्ता",
   vacancyNoMatch: "इस खोज से कोई नौकरी नहीं मिली।",
   vacancyAddPathway: "रास्ते में जोड़ें",
+  vacancyRecommended: "आपके टेस्ट से मेल",
   vacancyAdding: "जोड़ा जा रहा है…",
   vacancyApply: "आवेदन करें",
   vacancyApplyTitle: "नैपुण्यम पर आवेदन करें",
@@ -635,6 +639,8 @@ const hi = {
   depEnterprise: "उद्यम",
   depOptions: "रास्ते के विकल्प",
   depKeep: "यही रास्ता रखना है।",
+  depKeepThis: "यह रास्ता रखें",
+  depOpenPathway: "रास्ता खोलें",
   depBack: "परिवार पर वापस",
   depAdd: "आश्रित जोड़ें",
   depSave: "सहेजें और टेस्ट शुरू करें",
@@ -696,7 +702,7 @@ const te = {
   themeToLight: "లైట్ థీమ్‌కు మారండి",
   themeToDark: "డార్క్ థీమ్‌కు మారండి",
 
-  heroEyebrow: "కార్మికుల కోసం · నైపుణ్యం నుండి పని వరకు",
+  heroEyebrow: "మిమ్మల్ని ముందుకు తీసుకెళ్లే నైపుణ్యం",
   heroTitle: "మీ నైపుణ్యం.\nమెరుగైన పని.",
   heroBody:
     "వృద్ధి కార్మికులకు తమ నైపుణ్యాన్ని చూపించడానికి, లోటును పూరించుకోవడానికి, సరైన ఉద్యోగం పొందడానికి సహాయపడుతుంది — హిందీ, తెలుగు లేదా ఇంగ్లీష్‌లో, మీ ఫోన్‌లోనే.",
@@ -820,7 +826,7 @@ const te = {
 
   vacancyEyebrow: "ఖాళీలు",
   vacancyTitle: "పరిశ్రమ ఖాళీ",
-  vacancyBody: "అర్హత జాబితాలోని ప్రతి ఉద్యోగం.",
+  vacancyBody: "మీ కోసం సిద్ధం చేసిన ఉద్యోగాలు.",
   vacancyGapButton: "నైపుణ్య లోటు విశ్లేషణ",
   vacancyLoading: "ఉద్యోగాలు లోడ్ అవుతున్నాయి…",
   vacancyEmpty: "ఇంకా ఉద్యోగాలు జాబితాలో లేవు.",
@@ -837,6 +843,7 @@ const te = {
   vacancyFilterPathway: "దారి",
   vacancyNoMatch: "ఈ వెతుకులాటకు ఉద్యోగాలు లేవు.",
   vacancyAddPathway: "మార్గంలో చేర్చండి",
+  vacancyRecommended: "మీ పరీక్షకు సరిపోతుంది",
   vacancyAdding: "జోడిస్తోంది…",
   vacancyApply: "దరఖాస్తు చేయండి",
   vacancyApplyTitle: "నైపుణ్యం‌లో దరఖాస్తు చేయండి",
@@ -969,6 +976,8 @@ const te = {
   depEnterprise: "వ్యాపారం",
   depOptions: "దారి ఎంపికలు",
   depKeep: "ఈ దారిని ఉంచాలి.",
+  depKeepThis: "ఈ దారిని ఉంచండి",
+  depOpenPathway: "దారిని తెరవండి",
   depBack: "కుటుంబానికి తిరిగి",
   depAdd: "ఆధారితుడిని చేర్చండి",
   depSave: "సేవ్ చేసి పరీక్ష మొదలుపెట్టండి",

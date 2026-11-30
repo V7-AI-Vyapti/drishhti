@@ -9,17 +9,11 @@ import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
   CAREER_GOALS,
-  createCareerGoal,
+  createWorkerPathway,
   findWorkerByPhone,
-  listCareerGoals,
-  listCounsellors,
-  listNsqfRoles,
-  ensureWorkerOpportunities,
-  listWorkerPathways,
-  listWorkerSteps,
-  pathwayFromCareerGoal,
-  pinnedRoleId,
-  runWorkerPathwayTransforms,
+  listWorkerOpportunities,
+  loadWorkerCareer,
+  stepsForPathway,
   viewCounsellor,
   type CareerGoalName,
   type CounsellorRecord,
@@ -36,7 +30,6 @@ type Ready = {
   steps: PathwayStepRecord[];
   opportunities: OpportunityRecord[];
   counsellor: CounsellorRecord | null;
-  localSteps: Record<number, PathwayStepRecord[]>;
 };
 
 type LoadState = { status: "loading" } | { status: "error"; message: string } | Ready;
@@ -74,33 +67,12 @@ export function PathwayPage() {
               steps: [],
               opportunities: [],
               counsellor: null,
-              localSteps: {},
             });
           }
           return;
         }
-        const [stored, goals, roles, counsellors] = await Promise.all([
-          listWorkerPathways(worker.worker_id),
-          listCareerGoals(worker.worker_id),
-          listNsqfRoles(),
-          listCounsellors(),
-        ]);
-        const localSteps: Record<number, PathwayStepRecord[]> = {};
-        const coveredKind = new Set(stored.map((row) => row.pathway_kind));
-        const coveredQp = new Set(stored.map((row) => row.qp_code).filter((code): code is string => Boolean(code)));
-        const drafted = goals.flatMap((item) => {
-          const pin = pinnedRoleId(worker.worker_id, item.career_goal_id);
-          const pinned = pin == null ? null : roles.find((role) => role.nsqf_qualification_id === pin);
-          const built = pathwayFromCareerGoal(item, worker.skill, roles, counsellors, pinned);
-          if (!built) return [];
-          if (built.pathway.qp_code && coveredQp.has(built.pathway.qp_code)) return [];
-          if (!pinned && coveredKind.has(built.pathway.pathway_kind)) return [];
-          if (built.pathway.qp_code) coveredQp.add(built.pathway.qp_code);
-          coveredKind.add(built.pathway.pathway_kind);
-          localSteps[built.pathway.worker_pathway_id] = built.steps;
-          return [built.pathway];
-        });
-        const pathways = [...stored, ...drafted];
+        const career = await loadWorkerCareer(worker.worker_id);
+        const pathways = career.pathways.filter((row) => row.worker_pathway_id > 0);
         const pathway =
           pathways.find((row) => row.worker_pathway_id === requestedId) ?? pathways[0] ?? null;
         if (!pathway) {
@@ -113,29 +85,23 @@ export function PathwayPage() {
               steps: [],
               opportunities: [],
               counsellor: null,
-              localSteps,
             });
           }
           return;
         }
-        const local = localSteps[pathway.worker_pathway_id];
-        const [steps, opportunities, counsellor] = local
-          ? [[...local], [] as OpportunityRecord[], pathway.counsellor_id ? await viewCounsellor(pathway.counsellor_id) : null]
-          : await Promise.all([
-              listWorkerSteps(pathway.worker_pathway_id),
-              ensureWorkerOpportunities(pathway.worker_pathway_id, pathway.status),
-              pathway.counsellor_id ? viewCounsellor(pathway.counsellor_id) : Promise.resolve(null),
-            ]);
+        const [opportunities, counsellor] = await Promise.all([
+          listWorkerOpportunities(pathway.worker_pathway_id),
+          pathway.counsellor_id ? viewCounsellor(pathway.counsellor_id) : Promise.resolve(null),
+        ]);
         if (!cancelled) {
           setData({
             status: "ready",
             workerId: worker.worker_id,
             pathways,
             pathway,
-            steps,
+            steps: stepsForSelected(career.steps, pathway.worker_pathway_id, pathways.length),
             opportunities,
             counsellor,
-            localSteps,
           });
         }
       })
@@ -160,19 +126,10 @@ export function PathwayPage() {
     setFormError("");
     setNotice("");
     try {
-      const before = ready.pathways.filter((row) => row.worker_pathway_id > 0).length;
-      const saved = await createCareerGoal(ready.workerId, goal);
-      const pathways = await runWorkerPathwayTransforms(ready.workerId, before);
-      const newest = pathways[0] ?? null;
-      const matching =
-        pathways.find((row) => row.pathway_kind === pathwayKind(goal)) ?? newest;
+      const saved = await createWorkerPathway({ worker_id: ready.workerId, goal });
       setAdding(false);
-      if (matching && matching.worker_pathway_id > 0) {
-        router.replace(`/pathway?id=${matching.worker_pathway_id}`);
-        return;
-      }
       setNotice(t.pathGoalSaved);
-      router.replace(`/pathway?id=${-saved.career_goal_id}`);
+      router.replace(`/pathway?id=${saved.pathway.worker_pathway_id}`);
     } catch (reason: unknown) {
       setFormError(reason instanceof Error ? reason.message : t.dashErrorTitle);
     } finally {
@@ -483,10 +440,14 @@ function ContactCounsellor({ counsellor }: { counsellor: CounsellorRecord | null
   );
 }
 
-function pathwayKind(goal: CareerGoalName): string {
-  if (goal === "better_job") return "direct_employment";
-  if (goal === "career_change") return "transition";
-  return "upskilling";
+function stepsForSelected(
+  steps: PathwayStepRecord[],
+  pathwayId: number,
+  pathwayCount: number,
+): PathwayStepRecord[] {
+  const matched = stepsForPathway(steps, pathwayId);
+  if (matched.length > 0 || pathwayCount !== 1) return matched;
+  return steps.filter((step) => step.pathway_id === 0 || step.pathway_id === pathwayId);
 }
 
 function cadreLabel(t: Dictionary, cadre: string | null): string {

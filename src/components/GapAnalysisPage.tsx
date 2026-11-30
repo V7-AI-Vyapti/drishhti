@@ -8,8 +8,7 @@ import { kindLabel, levelLabel, statusLabel } from "@/lib/career-copy";
 import { useSession } from "@/lib/use-session";
 import {
   findWorkerByPhone,
-  listSkillGaps,
-  listWorkerPathways,
+  loadWorkerCareer,
   viewCounsellor,
   type CounsellorRecord,
   type SkillGapRecord,
@@ -45,10 +44,9 @@ export function GapAnalysisPage() {
           if (!cancelled) setData({ status: "ready", gaps: [], pathways: [], counsellors: [] });
           return;
         }
-        const [gaps, pathways] = await Promise.all([
-          listSkillGaps(worker.worker_id),
-          listWorkerPathways(worker.worker_id),
-        ]);
+        const career = await loadWorkerCareer(worker.worker_id);
+        const gaps = career.gaps;
+        const pathways = career.pathways;
         const counsellorIds = [
           ...new Set(pathways.map((pathway) => pathway.counsellor_id).filter((id) => id != null)),
         ];

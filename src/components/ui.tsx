@@ -12,7 +12,7 @@ export function PrimaryButton({
   return (
     <Link
       href={href}
-      className={`bg-brand inline-flex items-center justify-center rounded-full px-6 py-3.5 text-base font-semibold text-white shadow-[var(--cta-shadow)] transition hover:-translate-y-0.5 hover:brightness-110 ${className}`}
+      className={`bg-brand inline-flex items-center justify-center rounded-full px-6 py-3.5 text-base font-semibold text-white shadow-[0_10px_24px_-12px_rgba(29,78,216,0.9)] transition hover:-translate-y-0.5 hover:brightness-110 ${className}`}
     >
       {children}
     </Link>
@@ -31,7 +31,7 @@ export function SecondaryButton({
   return (
     <Link
       href={href}
-      className={`inline-flex items-center justify-center rounded-full border border-white/25 bg-white/10 px-6 py-3.5 text-base font-semibold text-white backdrop-blur-sm transition hover:bg-white/20 ${className}`}
+      className={`inline-flex items-center justify-center rounded-full border border-slate-300 bg-white/80 px-6 py-3.5 text-base font-semibold text-slate-800 shadow-sm backdrop-blur-sm transition hover:bg-white ${className}`}
     >
       {children}
     </Link>

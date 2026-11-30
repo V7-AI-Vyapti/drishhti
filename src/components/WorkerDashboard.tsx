@@ -10,8 +10,9 @@ import { formatPhone } from "@/lib/phone";
 import { useSession } from "@/lib/use-session";
 import {
   findWorkerByPhone,
+  listDependents,
   listWorkerAssessments,
-  loadWorkerScreen,
+  loadWorkerCareer,
   parsePsychometricAnswers,
   type WorkerRecord,
   type WorkerScreen,
@@ -53,15 +54,26 @@ export function WorkerDashboard() {
     let cancelled = false;
     findWorkerByPhone(session.phone)
       .then(async (worker) => {
-        const [screen, assessments] = worker
+        const [career, dependents, assessments] = worker
           ? await Promise.all([
-              loadWorkerScreen(worker.worker_id),
+              loadWorkerCareer(worker.worker_id),
+              listDependents(worker.worker_id),
               listWorkerAssessments(worker.worker_id),
             ])
-          : [emptyScreen, []];
-        const testDone = assessments.some(
-          (row) => parsePsychometricAnswers(row.answers) != null,
-        );
+          : [null, [], []];
+        const screen: WorkerScreen = career
+          ? {
+              experiences: [],
+              qualifications: [],
+              goal: career.goals[0] ?? null,
+              gaps: career.gaps,
+              pathways: career.pathways,
+              dependents,
+            }
+          : emptyScreen;
+        const testDone =
+          career?.assessment != null ||
+          assessments.some((row) => parsePsychometricAnswers(row.answers) != null);
         if (!cancelled) {
           setData({ status: "ready", worker, phone: session.phone, screen, testDone });
         }

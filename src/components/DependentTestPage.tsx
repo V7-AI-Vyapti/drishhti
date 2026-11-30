@@ -9,23 +9,16 @@ import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
   chooseDependentPathway,
-  createAssessment,
+  dependentKindFromAnswers,
   listAssessments,
   listAssessmentResults,
   listDependentPathways,
-  listNsqfRoles,
   parsePsychometricAnswers,
-  pinDependentPathway,
-  scorePsychometricAnswers,
-  triggerBuildDependentPathways,
-  triggerBuildDependentPathwaySteps,
-  triggerScoreAssessment,
-  waitForDependentPathwaySteps,
+  saveDependentAssessment,
+  scoreFromResult,
   viewDependent,
-  type AssessmentResultRecord,
   type DependentPathwayRecord,
   type DependentRecord,
-  type NsqfRole,
   type PsychometricScore,
 } from "@/lib/vridhi-api";
 
@@ -48,7 +41,6 @@ type Ready = {
   dependent: DependentRecord;
   score: PsychometricScore | null;
   pathways: DependentPathwayRecord[];
-  roles: NsqfRole[];
 };
 
 export function DependentTestPage() {
@@ -78,27 +70,27 @@ export function DependentTestPage() {
       listAssessments(dependentId),
       listAssessmentResults(dependentId),
       listDependentPathways(dependentId),
-      listNsqfRoles(),
     ])
-      .then(([dependent, assessments, results, pathways, roles]) => {
+      .then(async ([dependent, assessments, results, pathways]) => {
         if (cancelled) return;
         if (!dependent) {
           setError(t.depEmpty);
           return;
         }
-        const stored = results[0];
-        const parsed = parsePsychometricAnswers(assessments[0]?.answers ?? null);
-        const score = stored
-          ? {
-              creative: stored.creative ?? 0,
-              analytical: stored.analytical ?? 0,
-              enterprise: stored.enterprise ?? 0,
-              recommended_pathway: recommended(stored.recommended_pathway),
-            }
-          : parsed
-            ? scorePsychometricAnswers(parsed)
-            : null;
-        setReady({ dependent, score, pathways, roles });
+        const answers = assessments.find((row) => parsePsychometricAnswers(row.answers) != null)?.answers;
+        let nextPathways = pathways.filter((row) => row.dependent_pathway_id > 0);
+        let result = results[0] ?? null;
+        if (nextPathways.length === 0 && answers) {
+          const bundles = await saveDependentAssessment(dependentId, answers);
+          nextPathways = bundles.map((bundle) => bundle.pathway);
+          result = (await listAssessmentResults(dependentId))[0] ?? result;
+        }
+        if (cancelled) return;
+        setReady({
+          dependent,
+          score: scoreFromResult(result) ?? scoreFromPathways(nextPathways),
+          pathways: nextPathways,
+        });
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason.message : t.dashErrorTitle);
@@ -113,35 +105,17 @@ export function DependentTestPage() {
 
   async function chooseCategory(kind: string) {
     if (!ready) return;
+    const current = ready.pathways.find((pathway) => pathway.pathway_kind === kind);
+    if (!current) return;
+    if (current.chosen) {
+      router.push(`/dependent-pathways?id=${current.dependent_pathway_id}`);
+      return;
+    }
     setSavingKind(kind);
     setError("");
-    const category = CATEGORIES.find((item) => item.kind === kind);
-    const recorded = ready.pathways.find((pathway) => pathway.pathway_kind === kind);
-    const role = ready.roles.find((item) => item.pathway_use === kind);
     try {
-      if (recorded) {
-        await chooseDependentPathway(
-          recorded.dependent_pathway_id,
-          ready.pathways.map((pathway) => pathway.dependent_pathway_id),
-        );
-        router.push(`/dependent-pathways?id=${recorded.dependent_pathway_id}`);
-        return;
-      }
-      const pathway: DependentPathwayRecord = {
-        dependent_pathway_id: -dependentId,
-        sector: role?.sector ?? null,
-        qp_code: role?.qp_code ?? null,
-        nsqf_level: role?.nsqf_level ?? null,
-        counsellor_id: null,
-        summary: category ? t[category.detail] : null,
-        pathway_kind: kind,
-        title: role?.job_role ?? kindLabel(t, kind),
-        status: "initial",
-        chosen: true,
-        dependent_id: dependentId,
-      };
-      pinDependentPathway(pathway);
-      router.push(`/dependent-pathways?id=${pathway.dependent_pathway_id}`);
+      const saved = await chooseDependentPathway(dependentId, kind);
+      router.push(`/dependent-pathways?id=${saved.dependent_pathway_id}`);
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : t.dashErrorTitle);
       setSavingKind(null);
@@ -151,55 +125,29 @@ export function DependentTestPage() {
   async function finish(nextAnswers: number[]) {
     setBusy(true);
     setError("");
-    const prompts = nextAnswers.slice(0, 3) as [number, number, number];
-    const local = scorePsychometricAnswers(prompts);
+    const prompts = nextAnswers.slice(0, 3).join("|");
     try {
-      const beforeResults = await listAssessmentResults(dependentId);
-      const beforePathways = await listDependentPathways(dependentId);
-      await createAssessment(dependentId, prompts.join("|"));
-
-      await triggerScoreAssessment().catch(() => undefined);
-      const stored =
-        (await waitForAssessmentResult(dependentId, beforeResults.length)) ?? beforeResults[0] ?? null;
-
-      const beforePathwayIds = new Set(
-        beforePathways.map((row) => row.dependent_pathway_id),
-      );
-      await triggerBuildDependentPathways().catch(() => undefined);
-      let pathways = await waitForDependentPathways(dependentId, beforePathways.length);
-      if (pathways.length === 0) pathways = beforePathways;
-
-      await triggerBuildDependentPathwaySteps().catch(() => undefined);
-      const newPathways = pathways.filter(
-        (row) => !beforePathwayIds.has(row.dependent_pathway_id),
-      );
-      const stepTargets = newPathways.length > 0 ? newPathways : pathways.slice(0, 1);
-      await Promise.all(
-        stepTargets.map((pathway) =>
-          waitForDependentPathwaySteps(pathway.dependent_pathway_id, 0),
-        ),
-      );
-
+      const bundles = await saveDependentAssessment(dependentId, prompts);
+      const pathways = bundles.map((bundle) => bundle.pathway);
+      const stored = (await listAssessmentResults(dependentId))[0] ?? null;
+      const kind = dependentKindFromAnswers(prompts);
+      const chosen =
+        pathways.find((pathway) => pathway.chosen) ??
+        pathways.find((pathway) => pathway.pathway_kind === kind);
       setReady((current) =>
         current
           ? {
               ...current,
-              score: stored
-                ? {
-                    creative: stored.creative ?? local.creative,
-                    analytical: stored.analytical ?? local.analytical,
-                    enterprise: stored.enterprise ?? local.enterprise,
-                    recommended_pathway: recommended(stored.recommended_pathway),
-                  }
-                : local,
+              score: scoreFromResult(stored) ?? scoreFromPathways(pathways) ?? current.score,
               pathways: pathways.length > 0 ? pathways : current.pathways,
             }
           : current,
       );
       setRetake(false);
+      if (chosen) {
+        router.push(`/dependent-pathways?id=${chosen.dependent_pathway_id}`);
+      }
     } catch (reason: unknown) {
-      setReady((current) => (current ? { ...current, score: local } : current));
-      setRetake(false);
       setError(reason instanceof Error ? reason.message : t.dashErrorTitle);
     } finally {
       setBusy(false);
@@ -277,7 +225,6 @@ export function DependentTestPage() {
             t={t}
             score={ready.score}
             pathways={ready.pathways}
-            roles={ready.roles}
             savingKind={savingKind}
             onChoose={(kind) => void chooseCategory(kind)}
             onRetake={() => {
@@ -297,7 +244,6 @@ function Analysis({
   t,
   score,
   pathways,
-  roles,
   savingKind,
   onChoose,
   onRetake,
@@ -305,7 +251,6 @@ function Analysis({
   t: Dictionary;
   score: PsychometricScore;
   pathways: DependentPathwayRecord[];
-  roles: NsqfRole[];
   savingKind: string | null;
   onChoose: (kind: string) => void;
   onRetake: () => void;
@@ -320,13 +265,13 @@ function Analysis({
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         {CATEGORIES.map((category) => {
           const recorded = pathways.find((pathway) => pathway.pathway_kind === category.kind);
-          const role = roles.find((item) => item.pathway_use === category.kind);
           const recommended = score.recommended_pathway === category.kind;
+          const highlighted = recorded?.chosen || recommended;
           return (
             <article
               key={category.kind}
               className={`flex flex-col rounded-3xl border p-6 shadow-[var(--card-shadow)] ${
-                recommended ? "border-primary bg-primary/5" : "border-border bg-surface"
+                highlighted ? "border-primary bg-primary/5" : "border-border bg-surface"
               }`}
             >
               <span className="w-fit rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
@@ -334,27 +279,26 @@ function Analysis({
                 {recommended ? ` · ${t.depRecommended}` : ""}
               </span>
               <h2 className="mt-3 font-display text-xl font-bold">
-                {recorded?.title ?? role?.job_role ?? kindLabel(t, category.kind)}
+                {recorded?.title ?? kindLabel(t, category.kind)}
               </h2>
               <p className="mt-2 flex-1 text-sm leading-6 text-muted">
                 {recorded?.summary ?? t[category.detail]}
               </p>
               <p className="mt-3 text-sm">
-                {recorded?.sector ?? role?.sector ?? "—"} · {t.rolesQp}{" "}
-                {recorded?.qp_code ?? role?.qp_code ?? "—"} · {t.rolesNsqf}{" "}
-                {recorded?.nsqf_level ?? role?.nsqf_level ?? "—"}
+                {recorded?.sector ?? "—"} · {t.rolesQp} {recorded?.qp_code ?? "—"} · {t.rolesNsqf}{" "}
+                {recorded?.nsqf_level ?? "—"}
               </p>
               <button
                 type="button"
                 onClick={() => onChoose(category.kind)}
-                disabled={savingKind != null}
+                disabled={savingKind != null || !recorded}
                 className="mt-4 w-fit rounded-full border border-primary px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50"
               >
                 {savingKind === category.kind
-                  ? t.vacancyAdding
+                  ? t.depSaving
                   : recorded?.chosen
-                    ? t.depChosen
-                    : t.vacancyAddPathway}
+                    ? t.depOpenPathway
+                    : t.depKeepThis}
               </button>
             </article>
           );
@@ -379,6 +323,20 @@ function Analysis({
   );
 }
 
+function scoreFromPathways(pathways: DependentPathwayRecord[]): PsychometricScore | null {
+  if (pathways.length === 0) return null;
+  const kind = (pathways.find((pathway) => pathway.chosen) ?? pathways[0])?.pathway_kind;
+  return {
+    creative: 0,
+    analytical: 0,
+    enterprise: 0,
+    recommended_pathway:
+      kind === "higher_education" || kind === "self_employment" || kind === "employment"
+        ? kind
+        : "employment",
+  };
+}
+
 function Score({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-2xl border border-border bg-surface px-4 py-4">
@@ -388,40 +346,4 @@ function Score({ label, value }: { label: string; value: number }) {
   );
 }
 
-function recommended(value: string | null): PsychometricScore["recommended_pathway"] {
-  if (value === "higher_education" || value === "self_employment" || value === "employment") {
-    return value;
-  }
-  return "employment";
-}
-
-async function waitForAssessmentResult(
-  dependentId: number,
-  previousCount: number,
-): Promise<AssessmentResultRecord | null> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const results = await listAssessmentResults(dependentId);
-    if (results.length > previousCount) return results[0] ?? null;
-    await delay(1200);
-  }
-  const latest = await listAssessmentResults(dependentId);
-  return latest[0] ?? null;
-}
-
-async function waitForDependentPathways(
-  dependentId: number,
-  previousCount: number,
-): Promise<DependentPathwayRecord[]> {
-  let latest: DependentPathwayRecord[] = [];
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    latest = await listDependentPathways(dependentId);
-    if (latest.length > previousCount) return latest;
-    await delay(1200);
-  }
-  return latest;
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 

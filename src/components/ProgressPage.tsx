@@ -8,13 +8,13 @@ import { useLanguage } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
-  findPassportForWorker,
   findWorkerByPhone,
   keptDependentPathway,
   listAssessmentResults,
   listDependentPathways,
+  listDependents,
   listWorkerOpportunities,
-  loadWorkerScreen,
+  loadWorkerCareer,
   type DependentRecord,
   type WorkerScreen,
 } from "@/lib/vridhi-api";
@@ -70,10 +70,19 @@ export function ProgressPage() {
           }
           return;
         }
-        const [passport, screen] = await Promise.all([
-          findPassportForWorker(worker.worker_id),
-          loadWorkerScreen(worker.worker_id),
+        const [career, family] = await Promise.all([
+          loadWorkerCareer(worker.worker_id),
+          listDependents(worker.worker_id),
         ]);
+        const passport = career.passport;
+        const screen: WorkerScreen = {
+          experiences: [],
+          qualifications: [],
+          goal: career.goals[0] ?? null,
+          gaps: career.gaps,
+          pathways: career.pathways,
+          dependents: family,
+        };
         const opportunityLists = await Promise.all(
           screen.pathways.map((pathway) => listWorkerOpportunities(pathway.worker_pathway_id)),
         );

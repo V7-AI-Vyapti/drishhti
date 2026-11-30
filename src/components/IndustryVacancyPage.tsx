@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { kindLabel, levelLabel } from "@/lib/career-copy";
@@ -8,18 +9,14 @@ import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useSession } from "@/lib/use-session";
 import {
   careerGoalForRole,
-  createCareerGoal,
-  createWorkerAssessment,
-  findPinnedGoal,
+  createWorkerPathway,
   findWorkerByPhone,
-  listNsqfRoles,
   listWorkerAssessments,
-  listWorkerPathways,
+  listWorkerNsqfRoles,
+  loadWorkerCareer,
   parsePsychometricAnswers,
-  pinRolePathway,
-  runWorkerPathwayTransforms,
+  scoreWorkerAssessment,
   skillGapForRole,
-  triggerScoreWorkerAssessment,
   type GapLevel,
   type NsqfRole,
   type WorkerRecord,
@@ -75,16 +72,14 @@ export function IndustryVacancyPage() {
           if (!cancelled) setData({ status: "error", message: t.dashNotFoundBody });
           return;
         }
-        const assessments = await listWorkerAssessments(worker.worker_id);
-        const completed = assessments.some(
-          (row) => parsePsychometricAnswers(row.answers) != null,
-        );
-        if (!completed) {
-          if (!cancelled) setData({ status: "needs-test", worker });
-          return;
+        const ready = await rolesForWorker(worker);
+        if (!cancelled) {
+          setData(
+            ready
+              ? { status: "ready", roles: ready.roles, worker }
+              : { status: "needs-test", worker },
+          );
         }
-        const roles = await listNsqfRoles();
-        if (!cancelled) setData({ status: "ready", roles, worker });
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -105,9 +100,8 @@ export function IndustryVacancyPage() {
     setAddError("");
     const prompts = nextAnswers.slice(0, 3).join("|");
     try {
-      await createWorkerAssessment(data.worker.worker_id, prompts);
-      await triggerScoreWorkerAssessment().catch(() => undefined);
-      const roles = await listNsqfRoles();
+      await scoreWorkerAssessment(data.worker.worker_id, prompts);
+      const roles = await listWorkerNsqfRoles(data.worker.worker_id);
       setData({ status: "ready", roles, worker: data.worker });
       setTakingTest(false);
     } catch (error: unknown) {
@@ -122,35 +116,15 @@ export function IndustryVacancyPage() {
 
   async function addPathway(role: NsqfRole) {
     if (!ready?.worker) return;
-    const existing = findPinnedGoal(ready.worker.worker_id, role.nsqf_qualification_id);
-    if (existing) {
-      router.push(`/pathway?id=${-existing}`);
-      return;
-    }
     setSavingId(role.nsqf_qualification_id);
     setAddError("");
     try {
-      const workerId = ready.worker.worker_id;
-      const before = (await listWorkerPathways(workerId)).length;
-      const saved = await createCareerGoal(workerId, careerGoalForRole(role));
-      pinRolePathway(workerId, saved.career_goal_id, role.nsqf_qualification_id);
-      const pathways = await runWorkerPathwayTransforms(workerId, before);
-      const goal = careerGoalForRole(role);
-      const kind =
-        goal === "career_growth"
-          ? "upskilling"
-          : goal === "better_job"
-            ? "direct_employment"
-            : "transition";
-      const chosen =
-        pathways.find((row) => row.qp_code && row.qp_code === role.qp_code) ??
-        pathways.find((row) => row.pathway_kind === kind) ??
-        pathways[0];
-      if (chosen && chosen.worker_pathway_id > 0) {
-        router.push(`/pathway?id=${chosen.worker_pathway_id}`);
-        return;
-      }
-      router.push(`/pathway?id=${-saved.career_goal_id}`);
+      const saved = await createWorkerPathway({
+        worker_id: ready.worker.worker_id,
+        goal: careerGoalForRole(role),
+        nsqf_qualification_id: role.nsqf_qualification_id,
+      });
+      router.push(`/pathway?id=${saved.pathway.worker_pathway_id}`);
     } catch (error: unknown) {
       setAddError(error instanceof Error ? error.message : t.dashErrorTitle);
     } finally {
@@ -207,13 +181,21 @@ export function IndustryVacancyPage() {
               <p className="mt-3 max-w-2xl text-base leading-7 text-muted">{t.vacancyBody}</p>
             </div>
             {ready ? (
-              <button
-                type="button"
-                onClick={() => setAnalysed((open) => !open)}
-                className="bg-brand shrink-0 rounded-full px-6 py-3 text-sm font-semibold text-white shadow-[var(--cta-shadow)]"
-              >
-                {analysed ? t.vacancyShowAll : t.vacancyGapButton}
-              </button>
+              <div className="flex shrink-0 flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAnalysed((open) => !open)}
+                  className="bg-brand rounded-full px-6 py-3 text-sm font-semibold text-white shadow-[var(--cta-shadow)]"
+                >
+                  {analysed ? t.vacancyShowAll : t.vacancyGapButton}
+                </button>
+                <Link
+                  href="/counsellors"
+                  className="rounded-full border border-primary px-6 py-3 text-sm font-semibold text-primary"
+                >
+                  {t.navCounsellor}
+                </Link>
+              </div>
             ) : null}
           </div>
         ) : (
@@ -399,17 +381,31 @@ function Analysis({
   };
   const groups = GAP_ORDER.map((level) => ({
     level,
+    title: levelLabel(t, level),
     roles: roles.filter((role) => skillGapForRole(profile, role) === level),
+  }));
+  const otherUses = [
+    ...new Set(
+      roles
+        .filter((role) => skillGapForRole(profile, role) == null)
+        .map((role) => role.pathway_use)
+        .filter((use): use is string => Boolean(use)),
+    ),
+  ];
+  const extra = otherUses.map((use) => ({
+    level: use,
+    title: kindLabel(t, use),
+    roles: roles.filter((role) => role.pathway_use === use),
   }));
 
   return (
     <div className="mt-8">
       <p className="text-sm text-muted">{t.vacancyYourSkill}</p>
       <div className="mt-6 space-y-8">
-        {groups.map((group) => (
+        {[...groups, ...extra].map((group) => (
           <section key={group.level}>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-xl font-bold">{levelLabel(t, group.level)}</h2>
+              <h2 className="font-display text-xl font-bold">{group.title}</h2>
               <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
                 {group.roles.length}
               </span>
@@ -612,11 +608,18 @@ function RoleCard({
     <li className="rounded-2xl border border-border bg-surface px-4 py-4 shadow-[var(--card-shadow)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="font-semibold">{role.job_role ?? "—"}</p>
-        {role.pathway_use ? (
-          <span className="rounded-full bg-teal-soft px-2.5 py-1 text-xs font-semibold text-teal">
-            {kindLabel(t, role.pathway_use)}
-          </span>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {role.pathway_use ? (
+            <span className="rounded-full bg-teal-soft px-2.5 py-1 text-xs font-semibold text-teal">
+              {kindLabel(t, role.pathway_use)}
+            </span>
+          ) : null}
+          {role.matches_recommendation ? (
+            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+              {t.vacancyRecommended}
+            </span>
+          ) : null}
+        </div>
       </div>
       <p className="mt-1 text-sm text-muted">
         {role.sector ?? "—"} · {role.related_skill ?? "—"}
@@ -635,7 +638,7 @@ function RoleCard({
           {t.vacancyApply}
         </button>
       ) : null}
-      {onAdd ? (
+      {onAdd && !onApply ? (
         <button
           type="button"
           onClick={onAdd}
@@ -647,6 +650,32 @@ function RoleCard({
       ) : null}
     </li>
   );
+}
+
+async function rolesForWorker(
+  worker: WorkerRecord,
+): Promise<{ roles: NsqfRole[] } | null> {
+  const [career, assessments] = await Promise.all([
+    loadWorkerCareer(worker.worker_id),
+    listWorkerAssessments(worker.worker_id),
+  ]);
+  const stored = assessments.find((row) => parsePsychometricAnswers(row.answers) != null);
+  let tested = career.assessment != null || stored != null;
+  let roles: NsqfRole[] = [];
+  try {
+    roles = await listWorkerNsqfRoles(worker.worker_id);
+    if (roles.some((role) => role.worker_assessment_result_id != null)) tested = true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : "";
+    if (!message.includes("psychometric") && !message.includes("assessment")) throw error;
+    if (!stored && career.assessment == null) tested = false;
+  }
+  if (!tested && stored?.answers) {
+    await scoreWorkerAssessment(worker.worker_id, stored.answers);
+    roles = await listWorkerNsqfRoles(worker.worker_id);
+    tested = true;
+  }
+  return tested ? { roles } : null;
 }
 
 const NAIPUNYAM_APPLY_URL = "https://naipunyam.ap.gov.in/";

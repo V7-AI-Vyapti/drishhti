@@ -25,12 +25,12 @@
   --brand-gradient: linear-gradient(120deg, #2563eb 0%, #0d9488 140%);
   --brand-gradient-panel: linear-gradient(120deg, #1d4ed8 0%, #2563eb 45%, #0d9488 100%);
 
-  /* Hero is a navy stage with blue and teal light on it */
-  --hero-from: #0f172a;
+  /* Hero is a light stage; the photo stays bright, with a soft blue/teal wash */
+  --hero-from: #f8fafc;
   --hero-bg:
-    radial-gradient(60% 80% at 88% 10%, rgba(13, 148, 136, 0.55) 0%, transparent 62%),
-    radial-gradient(55% 75% at 0% 100%, rgba(37, 99, 235, 0.65) 0%, transparent 60%),
-    linear-gradient(135deg, #0f172a 0%, #172554 60%, #0f172a 100%);
+    radial-gradient(60% 80% at 88% 0%, rgba(13, 148, 136, 0.16) 0%, transparent 62%),
+    radial-gradient(55% 75% at 0% 100%, rgba(37, 99, 235, 0.14) 0%, transparent 60%),
+    linear-gradient(160deg, #f8fafc 0%, #e0f2fe 55%, #f0fdfa 100%);
 
   --page-glow-a: #dbeafe;
   --page-glow-b: #ccfbf1;
@@ -62,11 +62,11 @@ html.dark {
   --brand-gradient: linear-gradient(120deg, #3b82f6 0%, #0d9488 140%);
   --brand-gradient-panel: linear-gradient(120deg, #1e3a8a 0%, #2563eb 50%, #0d9488 100%);
 
-  --hero-from: #0b1120;
+  --hero-from: #f8fafc;
   --hero-bg:
-    radial-gradient(60% 80% at 88% 10%, rgba(45, 212, 191, 0.24) 0%, transparent 62%),
-    radial-gradient(55% 75% at 0% 100%, rgba(59, 130, 246, 0.38) 0%, transparent 60%),
-    linear-gradient(135deg, #0b1120 0%, #111827 60%, #0b1120 100%);
+    radial-gradient(60% 80% at 88% 0%, rgba(45, 212, 191, 0.14) 0%, transparent 62%),
+    radial-gradient(55% 75% at 0% 100%, rgba(59, 130, 246, 0.12) 0%, transparent 60%),
+    linear-gradient(160deg, #f8fafc 0%, #e0f2fe 55%, #f0fdfa 100%);
 
   --page-glow-a: #172554;
   --page-glow-b: #0f3a37;
@@ -139,9 +139,17 @@ html:not(:lang(en)) :is(h1, h2, h3, .font-display) {
   background-image: var(--brand-gradient-panel);
 }
 
-/* Light blue → light teal, for headline text on the navy hero */
+/* Light blue → light teal, for headline text on a dark surface */
 .text-brand-on-dark {
   background-image: linear-gradient(100deg, #93c5fd 0%, #5eead4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Blue → teal, for headline text on the light hero */
+.text-brand-on-light {
+  background-image: linear-gradient(100deg, #1d4ed8 0%, #0f766e 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -152,26 +160,37 @@ html:not(:lang(en)) :is(h1, h2, h3, .font-display) {
   background: var(--hero-bg);
 }
 
-/* Photo is desaturated, then tinted, so it takes on the blue/teal of the stage */
+/* Photo stays bright on the right; the left is a solid light field so the copy never sits on the picture */
 .hero-photo {
-  filter: grayscale(1) contrast(1.15);
-  mix-blend-mode: luminosity;
-  opacity: 0.4;
+  filter: saturate(0.88) contrast(1.02) brightness(1.06);
+  opacity: 1;
 }
 
 .hero-tint {
-  background: linear-gradient(115deg, #2563eb 0%, #0d9488 100%);
-  mix-blend-mode: color;
-  opacity: 0.6;
+  background: linear-gradient(
+    90deg,
+    #f8fafc 0%,
+    #f8fafc 46%,
+    rgba(248, 250, 252, 0.96) 54%,
+    rgba(248, 250, 252, 0.45) 68%,
+    rgba(248, 250, 252, 0.05) 100%
+  );
+}
+
+@media (max-width: 1023px) {
+  .hero-tint {
+    background: linear-gradient(
+      180deg,
+      #f8fafc 0%,
+      #f8fafc 72%,
+      rgba(248, 250, 252, 0.82) 86%,
+      rgba(248, 250, 252, 0.2) 100%
+    );
+  }
 }
 
 .hero-scrim {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--hero-from) 88%, transparent) 0%,
-    color-mix(in srgb, var(--hero-from) 55%, transparent) 48%,
-    transparent 100%
-  );
+  background: none;
 }
 
 .grain::before {
@@ -180,7 +199,7 @@ html:not(:lang(en)) :is(h1, h2, h3, .font-display) {
   position: absolute;
   inset: 0;
   z-index: 1;
-  opacity: 0.12;
+  opacity: 0.08;
   mix-blend-mode: soft-light;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
