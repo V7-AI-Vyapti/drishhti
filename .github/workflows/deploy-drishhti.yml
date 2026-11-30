@@ -73,7 +73,7 @@ jobs:
 
         env:
           GHCR_USERNAME: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ghcr.io/${{ needs.build.outputs.repo_lower }}/drishhti-app
           IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
 
