@@ -70,16 +70,18 @@ export function SiteHeader() {
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <ThemeToggle variant={inverted ? "dark" : "light"} />
           <LanguageSwitcher variant={inverted ? "dark" : "light"} />
-          <Link
-            href="/login"
-            className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-              inverted
-                ? "bg-white text-[#1d4ed8] hover:bg-[#eff6ff]"
-                : "bg-brand text-white hover:brightness-110"
-            }`}
-          >
-            {t.headerLogin}
-          </Link>
+          {onHome ? (
+            <Link
+              href="/login"
+              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                inverted
+                  ? "bg-white text-[#1d4ed8] hover:bg-[#eff6ff]"
+                  : "bg-brand text-white hover:brightness-110"
+              }`}
+            >
+              {t.headerLogin}
+            </Link>
+          ) : null}
         </div>
       </div>
     </header>
